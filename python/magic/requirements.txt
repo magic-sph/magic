@@ -1,0 +1,18 @@
+# Python dependencies for the MagIC post-processing package
+# Install with: pip install -r requirements.txt
+
+# --- Required ---
+numpy
+scipy
+matplotlib
+# Building the Fortran libraries in fortranLib/ with f2py on Python >= 3.12
+meson
+ninja
+
+# --- Optional (uncomment as needed) ---
+## Extra colormaps (cmocean colormaps in plotlib.py)
+# cmocean
+## Spherical harmonic transforms for timeLongitude in coeff.py
+# shtns
+## VTK output (movie2vtk.py, graph2vtk.py via fortranLib)
+# pyevtk
