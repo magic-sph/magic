@@ -281,8 +281,8 @@ contains
          !$omp target update from(this%gsa)
 #elif WITH_ACC_GPU
 !         !$acc update self(this%gsa)   !! This update causes a crush. (OA)
-          !$acc update self (this%gsa%Advr, this%gsa%Advt, this%gsa%Advp, this%gsa%LFr, this%gsa%LFt, this%gsa%LFp)
-          !$acc update self (this%gsa%VxBr, this%gsa%VxBt, this%gsa%VxBp, this%gsa%VSr, this%gsa%VSt, this%gsa%VSp)
+!          !$acc update self (this%gsa%Advr, this%gsa%Advt, this%gsa%Advp, this%gsa%LFr, this%gsa%LFt, this%gsa%LFp)
+!          !$acc update self (this%gsa%VxBr, this%gsa%VxBt, this%gsa%VxBp, this%gsa%VSr, this%gsa%VSt, this%gsa%VSp)
 #endif
       end if
 
@@ -526,7 +526,6 @@ contains
 
       !----- Correct sign of mantle Lorentz torque (see above):
       lorentz_torque_ma=-lorentz_torque_ma
-
    end subroutine radialLoop
 !-------------------------------------------------------------------------------
    subroutine transform_to_grid_space(this, lViscBcCalc, lRmsCalc,            &
