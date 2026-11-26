@@ -49,10 +49,15 @@ module updateB_mod
    use parallel_solvers, only: type_tri_par
 #ifdef USE_GPU
    use iso_c_binding
+   use algebra_hipfort, only: gpu_blas_handle
+#ifdef WITH_OMP_GPU
    use hipfort_check
    use hipfort_hipblas
+#elif WITH_ACC_GPU
+   use cublas
 #endif
-
+#endif
+   
    implicit none
 
    private
@@ -77,9 +82,9 @@ module updateB_mod
 #ifdef USE_GPU
    real(cp), allocatable :: datJmat(:,:)
    real(cp), allocatable :: datBmat(:,:)
-   type(c_ptr) :: handle = c_null_ptr
-   integer, allocatable, target :: devInfo(:)
+   type(gpu_blas_handle) :: handle
 #endif
+   integer, allocatable, target :: devInfo(:)
 
    public :: initialize_updateB, finalize_updateB, updateB, finish_exp_mag, &
    &         get_mag_rhs_imp, get_mag_ic_rhs_imp, finish_exp_mag_ic,        &
@@ -99,6 +104,7 @@ contains
       !-- Local variables
       integer, pointer :: nLMBs2(:)
       integer :: maxThreads, n_bandsJ, n_bandsB
+      integer :: cuInfo
 
       if ( .not. l_mag_par_solve ) then
          nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
@@ -298,13 +304,14 @@ contains
 
 #ifdef USE_GPU
       if ( (.not. l_mag_par_solve) .and. ( .not. l_finite_diff) ) then
-         call hipblasCheck(hipblasCreate(handle))
          allocate(devInfo(1))
          devInfo(1) = 0
 #ifdef WITH_OMP_GPU
+         call hipblasCheck(hipblasCreate(handle%handle))
          !$omp target enter data map(alloc: devInfo)
          !$omp target update to(devInfo)
 #elif WITH_ACC_GPU
+         handle%info = cublasCreate(handle%handle)
          !$acc enter data copyin(devInfo)
 #endif
       end if
@@ -379,10 +386,11 @@ contains
 #endif
       deallocate(datJmat, datBmat)
       if ( (.not. l_mag_par_solve) .and. ( .not. l_finite_diff) ) then
-         call hipblasCheck(hipblasDestroy(handle))
 #ifdef WITH_OMP_GPU
+         call hipblasCheck(hipblasDestroy(handle%handle))
          !$omp target exit data map(delete: devInfo)
 #elif WITH_ACC_GPU
+         handle%info = cublasDestroy(handle%handle)
          !$acc exit data delete(devInfo)
 #endif
          deallocate(devInfo)
@@ -1192,6 +1200,7 @@ contains
          end if
 
       end do      ! end of do loop over lm1
+      !$acc wait
       !$omp single
       call solve_counter%stop_count(l_increment=.false.)
       !$omp end single

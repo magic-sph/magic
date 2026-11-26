@@ -2,6 +2,12 @@ module real_matrices
 
    use precision_mod
    use iso_c_binding
+#ifdef USE_GPU
+   use algebra_hipfort, only: gpu_blas_handle
+#endif
+#ifdef WITH_ACC_GPU
+   use cublas
+#endif
 
    implicit none
 
@@ -55,7 +61,7 @@ module real_matrices
          class(type_realmat) :: this
          integer, intent(out) :: info
          integer,        optional, intent(inout) :: devInfo(:)
-         type(c_ptr),    optional, intent(inout) :: handle
+         type(gpu_blas_handle),    optional, intent(inout) :: handle
       end subroutine prepare_if
 
       subroutine solve_real_multi_if(this, rhs, nRHS, handle, devInfo)
@@ -64,14 +70,14 @@ module real_matrices
          integer,  intent(in) :: nRHS
          real(cp), intent(inout) :: rhs(:,:)
          integer,        optional, intent(inout) :: devInfo(:)
-         type(c_ptr),    optional, intent(inout) :: handle
+         type(gpu_blas_handle),    optional, intent(inout) :: handle
       end subroutine solve_real_multi_if
 
       subroutine solve_real_single_if(this, rhs, handle, devInfo)
          import
          class(type_realmat) :: this
          real(cp), intent(inout) :: rhs(:)
-         type(c_ptr), optional,    intent(inout) :: handle
+         type(gpu_blas_handle), optional,    intent(inout) :: handle
          integer,     optional,    intent(inout) :: devInfo(:)
       end subroutine solve_real_single_if
 
@@ -81,7 +87,7 @@ module real_matrices
          complex(cp), intent(inout) :: rhs(:)
          real(cp), optional,    intent(inout) :: tmpr(:)
          real(cp), optional,    intent(inout) :: tmpi(:)
-         type(c_ptr), optional, intent(inout) :: handle
+         type(gpu_blas_handle), optional, intent(inout) :: handle
          integer, optional,     intent(inout) :: devInfo(:)
       end subroutine solve_complex_single_if
 
@@ -115,6 +121,12 @@ module real_many_matrices
 
    use precision_mod
    use iso_c_binding
+#ifdef USE_GPU
+   use algebra_hipfort, only: gpu_blas_handle
+#endif
+#ifdef WITH_ACC_GPU
+   use cublas
+#endif
 
    implicit none
 
@@ -173,7 +185,7 @@ module real_many_matrices
          integer, intent(in) :: idx
          integer, intent(out) :: info
          integer,     optional, intent(inout) :: devInfo(:)
-         type(c_ptr), optional, intent(inout) :: handle
+         type(gpu_blas_handle), optional, intent(inout) :: handle
       end subroutine prepare_single_if
 
       subroutine prepare_all_if(this, info)
@@ -189,14 +201,14 @@ module real_many_matrices
          integer,     intent(in) :: idx
          real(cp),    intent(inout) :: rhs(:,:)
          integer,     optional, intent(inout) :: devInfo(:)
-         type(c_ptr), optional, intent(inout) :: handle
+         type(gpu_blas_handle), optional, intent(inout) :: handle
       end subroutine solve_real_multi_if
 
       subroutine solve_real_single_if(this, rhs, handle, devInfo)
          import
          class(type_mrealmat) :: this
          real(cp),    intent(inout) :: rhs(:)
-         type(c_ptr), optional, intent(inout) :: handle
+         type(gpu_blas_handle), optional, intent(inout) :: handle
          integer,     optional, intent(inout) :: devInfo(:)
       end subroutine solve_real_single_if
 
@@ -206,7 +218,7 @@ module real_many_matrices
          complex(cp), intent(inout) :: rhs(:)
          real(cp), optional,    intent(inout) :: tmpr(:)
          real(cp), optional,    intent(inout) :: tmpi(:)
-         type(c_ptr), optional, intent(inout) :: handle
+         type(gpu_blas_handle), optional, intent(inout) :: handle
          integer, optional,     intent(inout) :: devInfo(:)
       end subroutine solve_complex_single_if
 
@@ -245,9 +257,12 @@ module dense_matrices
    use algebra, only: solve_mat, prepare_mat
    use algebra_loops, only: prepare_dense_all, solve_dense_all
 #ifdef USE_GPU
-   use algebra_hipfort, only: gpu_solve_mat, gpu_prepare_mat
+   use algebra_hipfort, only: gpu_solve_mat, gpu_prepare_mat, gpu_blas_handle
 #endif
    use iso_c_binding
+#ifdef WITH_ACC_GPU
+   use cublas
+#endif
 
    implicit none
 
@@ -481,7 +496,7 @@ contains
       class(type_densemat) :: this
       integer, intent(out) :: info
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       if ( this%gpu_is_used ) then
 #ifdef USE_GPU
@@ -500,7 +515,7 @@ contains
       integer, intent(in) :: idx
       integer, intent(out) :: info
       integer,     optional, intent(inout) :: devInfo(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
 
       if ( this%gpu_is_used ) then
 #ifdef USE_GPU
@@ -530,7 +545,7 @@ contains
 
       class(type_densemat) :: this
       real(cp),                 intent(inout) :: rhs(:)
-      type(c_ptr), optional,    intent(inout) :: handle
+      type(gpu_blas_handle), optional,    intent(inout) :: handle
       integer, optional,        intent(inout) :: devInfo(:)
 
       if ( this%gpu_is_used ) then
@@ -548,7 +563,7 @@ contains
 
       class(type_mdensemat) :: this
       real(cp),                 intent(inout) :: rhs(:)
-      type(c_ptr), optional,    intent(inout) :: handle
+      type(gpu_blas_handle), optional,    intent(inout) :: handle
       integer, optional,        intent(inout) :: devInfo(:)
 
       if ( this%gpu_is_used ) then
@@ -570,7 +585,7 @@ contains
       !-- Output variables
       real(cp), optional,    intent(inout) :: tmpr(:)
       real(cp), optional,    intent(inout) :: tmpi(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
       integer, optional,     intent(inout) :: devInfo(:)
 
       !--
@@ -626,7 +641,7 @@ contains
       !-- Output variables
       real(cp), optional,    intent(inout) :: tmpr(:)
       real(cp), optional,    intent(inout) :: tmpi(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
       integer, optional,     intent(inout) :: devInfo(:)
 
       !--
@@ -680,7 +695,7 @@ contains
       integer,  intent(in) :: nRHS
       real(cp), intent(inout) :: rhs(:,:)
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       if ( this%gpu_is_used ) then
 #ifdef USE_GPU
@@ -702,7 +717,7 @@ contains
       integer,  intent(in) :: nRHS
       real(cp), intent(inout) :: rhs(:,:)
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       if ( this%gpu_is_used ) then
 #ifdef USE_GPU
@@ -834,6 +849,12 @@ module band_matrices
        &                    solve_tridiag_all
    use algebra, only: solve_tridiag, prepare_tridiag, prepare_band, solve_band
    use iso_c_binding
+#ifdef USE_GPU
+   use algebra_hipfort, only: gpu_blas_handle
+#endif
+#ifdef WITH_ACC_GPU
+   use cublas
+#endif
 
    implicit none
 
@@ -1064,7 +1085,7 @@ contains
       class(type_bandmat) :: this
       integer, intent(out) :: info
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       if ( this%nrow == 3 ) then
          call prepare_tridiag(this%dat(3,1:this%ncol-1), this%dat(2,:),  &
@@ -1082,7 +1103,7 @@ contains
       integer, intent(in) :: idx
       integer, intent(out) :: info
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       if ( this%nrow == 3 ) then
          call prepare_tridiag(this%dat(3,1:this%ncol-1,idx), this%dat(2,:,idx),  &
@@ -1114,7 +1135,7 @@ contains
 
       class(type_bandmat) :: this
       real(cp), intent(inout) :: rhs(:)
-      type(c_ptr), optional,    intent(inout) :: handle
+      type(gpu_blas_handle), optional,    intent(inout) :: handle
       integer, optional,        intent(inout) :: devInfo(:)
 
       if ( this%nrow == 3 ) then
@@ -1131,7 +1152,7 @@ contains
 
       class(type_mbandmat) :: this
       real(cp), intent(inout) :: rhs(:)
-      type(c_ptr), optional,    intent(inout) :: handle
+      type(gpu_blas_handle), optional,    intent(inout) :: handle
       integer, optional,        intent(inout) :: devInfo(:)
 
       if ( this%nrow == 3 ) then
@@ -1153,7 +1174,7 @@ contains
       !-- Output variables
       real(cp), optional,    intent(inout) :: tmpr(:)
       real(cp), optional,    intent(inout) :: tmpi(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
       integer, optional,     intent(inout) :: devInfo(:)
 
       if ( this%nrow == 3 ) then
@@ -1174,7 +1195,7 @@ contains
       !-- Output variables
       real(cp), optional,    intent(inout) :: tmpr(:)
       real(cp), optional,    intent(inout) :: tmpi(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
       integer, optional,     intent(inout) :: devInfo(:)
 
       if ( this%nrow == 3 ) then
@@ -1194,7 +1215,7 @@ contains
       integer,  intent(in) :: nRHS
       real(cp), intent(inout) :: rhs(:,:)
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       if ( this%nrow == 3 ) then
          call solve_tridiag(this%dat(3,1:this%ncol-1), this%dat(2,:),   &
@@ -1214,8 +1235,8 @@ contains
       integer,  intent(in) :: idx
       real(cp), intent(inout) :: rhs(:,:)
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
-
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
+      
       if ( this%nrow == 3 ) then
          call solve_tridiag(this%dat(3,1:this%ncol-1,idx), this%dat(2,:,idx),   &
               &             this%dat(1,2:,idx), this%du2(:,idx), this%ncol,     &
@@ -1370,6 +1391,12 @@ module bordered_matrices
    use real_matrices, only: type_realmat
    use algebra, only: solve_bordered, prepare_bordered
    use iso_c_binding
+#ifdef USE_GPU
+   use algebra_hipfort, only: gpu_blas_handle
+#endif
+#ifdef WITH_ACC_GPU
+   use cublas
+#endif
 
    implicit none
 
@@ -1588,7 +1615,7 @@ contains
       class(type_bordmat) :: this
       integer, intent(out) :: info
       integer,        optional, intent(inout) :: devInfo(:)
-      type(c_ptr),    optional, intent(inout) :: handle
+      type(gpu_blas_handle),    optional, intent(inout) :: handle
 
       call prepare_bordered(this%A1,this%A2,this%A3,this%A4,this%ncol,this%nfull, &
            &                this%kl,this%ku,this%pivA1,this%pivA4,info)
@@ -1601,7 +1628,7 @@ contains
       integer, intent(in) :: idx
       integer, intent(out) :: info
       integer,     optional, intent(inout) :: devInfo(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
 
       call prepare_bordered(this%A1(:,:,idx),this%A2(:,:,idx),this%A3(:,idx), &
            &                this%A4(:,:,idx),this%ncol,this%nfull,this%kl,    &
@@ -1655,7 +1682,7 @@ contains
 
       class(type_bordmat) :: this
       real(cp), intent(inout) :: rhs(:)
-      type(c_ptr), optional,    intent(inout) :: handle
+      type(gpu_blas_handle), optional,    intent(inout) :: handle
       integer, optional,        intent(inout) :: devInfo(:)
 
       !-- Local variable :
@@ -1671,7 +1698,7 @@ contains
 
       class(type_mbordmat) :: this
       real(cp), intent(inout) :: rhs(:)
-      type(c_ptr), optional,    intent(inout) :: handle
+      type(gpu_blas_handle), optional,    intent(inout) :: handle
       integer, optional,        intent(inout) :: devInfo(:)
 
       !-- Local variable :
@@ -1692,7 +1719,7 @@ contains
       !-- Output variables
       real(cp), optional,    intent(inout) :: tmpr(:)
       real(cp), optional,    intent(inout) :: tmpi(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
       integer, optional,     intent(inout) :: devInfo(:)
 
       !-- Local variable :
@@ -1712,7 +1739,7 @@ contains
       !-- Output variables
       real(cp), optional,    intent(inout) :: tmpr(:)
       real(cp), optional,    intent(inout) :: tmpi(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
       integer, optional,     intent(inout) :: devInfo(:)
 
       !-- Local variable :
@@ -1731,7 +1758,7 @@ contains
       integer,  intent(in) :: nRHS
       real(cp), intent(inout) :: rhs(:,:)
       integer,     optional, intent(inout) :: devInfo(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
 
       call solve_bordered(this%A1,this%A2,this%A3,this%A4,this%ncol,this%nfull, &
            &              this%kl,this%ku,this%pivA1,this%pivA4,rhs,nRHS)
@@ -1745,7 +1772,7 @@ contains
       integer,  intent(in) :: nRHS
       real(cp), intent(inout) :: rhs(:,:)
       integer,     optional, intent(inout) :: devInfo(:)
-      type(c_ptr), optional, intent(inout) :: handle
+      type(gpu_blas_handle), optional, intent(inout) :: handle
 
       call solve_bordered(this%A1(:,:,idx),this%A2(:,:,idx),this%A3(:,idx), &
            &              this%A4(:,:,idx),this%ncol,this%nfull,this%kl,    &

@@ -45,8 +45,13 @@ module updateWPS_mod
    use time_array, only: type_tarray
 #ifdef USE_GPU
    use iso_c_binding
+   use algebra_hipfort, only: gpu_blas_handle
+#ifdef WITH_OMP_GPU
    use hipfort_check
    use hipfort_hipblas
+#elif WITH_ACC_GPU
+   use cublas
+#endif
 #endif
 
    implicit none
@@ -78,8 +83,8 @@ module updateWPS_mod
    integer :: maxThreads
 
 #ifdef USE_GPU
-   type(c_ptr) :: handle = c_null_ptr
    integer, allocatable, target :: devInfo(:)
+   type(gpu_blas_handle) :: handle
 #endif
 
    public :: initialize_updateWPS, finalize_updateWPS, updateWPS, finish_exp_smat,&
@@ -177,13 +182,14 @@ contains
       Cor00_fac=four/sqrt(three)
 
 #ifdef USE_GPU
-      call hipblasCheck(hipblasCreate(handle))
       allocate(devInfo(1))
       devInfo(1) = 0
 #ifdef WITH_OMP_GPU
+      call hipblasCheck(hipblasCreate(handle%handle))
       !$omp target enter data map(alloc: devInfo)
       !$omp target update to(devInfo)
 #elif WITH_ACC_GPU
+      handle%info = cublasCreate(handle%handle)
       !$acc enter data copyin(devInfo)
 #endif
 #endif
@@ -208,10 +214,11 @@ contains
       deallocate( workB, workC, rhs1, rhs)
 
 #ifdef USE_GPU
-      call hipblasCheck(hipblasDestroy(handle))
 #ifdef WITH_OMP_GPU
+      call hipblasCheck(hipblasDestroy(handle%handle))
       !$omp target exit data map(delete: devInfo)
 #elif WITH_ACC_GPU
+      handle%info = cublasDestroy(handle%handle)
       !$acc exit data delete(devInfo)
 #endif
       deallocate(devInfo)

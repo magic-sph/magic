@@ -33,6 +33,7 @@ module updatePhi_mod
    use parallel_solvers, only: type_tri_par
 #ifdef USE_GPU
    use iso_c_binding
+   use algebra_hipfort, only: gpu_blas_handle
    use hipfort_check
    use hipfort_hipblas
 #endif
@@ -58,8 +59,8 @@ module updatePhi_mod
 
 #ifdef USE_GPU
    real(cp), allocatable :: dat(:,:)
-   type(c_ptr) :: handle = c_null_ptr
    integer, allocatable, target :: devInfo(:)
+   type(gpu_blas_handle) :: handle
 #endif
 
    public :: initialize_updatePhi, finalize_updatePhi, updatePhi, assemble_phase,  &
@@ -188,13 +189,14 @@ contains
       !$acc end kernels
 #endif
       if ( ( .not. l_parallel_solve ) .and. ( .not. l_finite_diff) ) then
-         call hipblasCheck(hipblasCreate(handle))
          allocate(devInfo(1))
          devInfo(1) = 0
 #ifdef WITH_OMP_GPU
+         call hipblasCheck(hipblasCreate(handle%handle))
          !$omp target enter data map(alloc: devInfo)
          !$omp target update to(devInfo)
 #elif WITH_ACC_GPU
+         handle%info = cublasCreate(handle%handle)
          !$acc enter data copyin(devInfo)
 #endif
       end if
@@ -251,10 +253,11 @@ contains
 #endif
       deallocate(dat)
       if ( ( .not. l_parallel_solve ) .and. ( .not. l_finite_diff) ) then
-         call hipblasCheck(hipblasDestroy(handle))
 #ifdef WITH_OMP_GPU
+         call hipblasCheck(hipblasDestroy(handle%handle))
          !$omp target exit data map(delete: devInfo)
 #elif WITH_ACC_GPU
+         handle%info = cublasDestroy(handle%handle)
          !$acc exit data delete(devInfo)
 #endif
          deallocate(devInfo)
