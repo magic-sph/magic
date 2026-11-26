@@ -1,4 +1,4 @@
-!#define EXPLICITE_SYNCHRO
+#define EXPLICITE_SYNCHRO
 module sht
    !
    ! This module contains is a wrapper of the SHTns routines used in MagIC
@@ -85,28 +85,34 @@ contains
 #ifdef SHT_PADDING
 #ifdef USE_GPU
       if ( .not. l_batched_sh ) then
-         layout     = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
-         layout_gpu = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING + SHT_ALLOW_GPU
+         layout     = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
+         layout_gpu = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING + SHT_ALLOW_GPU
+         !layout     = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
+         !layout_gpu = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING + SHT_ALLOW_GPU
       else
-         layout     = SHT_GAUSS + SHT_THETA_CONTIGUOUS
-         layout_gpu = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_GPU
+         layout     = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS
+         layout_gpu = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS + SHT_ALLOW_GPU
+         !layout     = SHT_GAUSS + SHT_THETA_CONTIGUOUS
+         !layout_gpu = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_GPU
       end if
 #else
       if ( .not. l_batched_sh ) then
-         !layout = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
-         layout = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
+         layout = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
+         !layout = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_PADDING
       else
-         !layout = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS
-         layout = SHT_GAUSS + SHT_THETA_CONTIGUOUS
+         layout = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS
+         !layout = SHT_GAUSS + SHT_THETA_CONTIGUOUS
       end if
 #endif
 #else
 #ifdef USE_GPU
-      layout     = SHT_GAUSS + SHT_THETA_CONTIGUOUS
-      layout_gpu = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_GPU
+      layout     = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS
+      layout_gpu = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS + SHT_ALLOW_GPU
+      !layout     = SHT_GAUSS + SHT_THETA_CONTIGUOUS
+      !layout_gpu = SHT_GAUSS + SHT_THETA_CONTIGUOUS + SHT_ALLOW_GPU
 #else
-      !layout = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS
-      layout = SHT_GAUSS + SHT_THETA_CONTIGUOUS
+      layout = SHT_QUICK_INIT + SHT_THETA_CONTIGUOUS
+      !layout = SHT_GAUSS + SHT_THETA_CONTIGUOUS
 #endif
 #endif
 

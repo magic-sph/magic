@@ -101,7 +101,6 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target enter data map(alloc: this)
 #elif WITH_ACC_GPU
-!      !$acc enter data create(this)
 #endif
 
    end subroutine initialize
@@ -116,7 +115,6 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target exit data map(release: this)
 #elif WITH_ACC_GPU
-!      !$acc exit data delete(this)
 #endif
 
       deallocate( this%AdvrLM, this%AdvtLM, this%AdvpLM )
@@ -828,7 +826,7 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target teams distribute parallel do collapse(2)
 #elif WITH_ACC_GPU
-      !$acc parallel loop collapse(2)
+      !$acc parallel loop
 #else
       !$omp parallel do private(lm)
 #endif

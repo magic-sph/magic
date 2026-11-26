@@ -684,8 +684,10 @@ contains
 
       if ( this%gpu_is_used ) then
 #ifdef USE_GPU
-         call gpu_solve_mat(this%dat, this%nrow, this%nrow, this%pivot, rhs, &
-              &             nRHS, handle, devInfo)
+!! (OA) The second nRHS in the parameters is added temporary; 
+!! (OA) otherwise "Could not resolve generic procedure" at compilation
+         call gpu_solve_mat(this%dat, this%nrow, this%nrow, this%pivot, rhs, &   
+              &             nRHS, nRHS, handle, devInfo)
 #endif
       else
          call solve_mat(this%dat, this%nrow, this%nrow, this%pivot, rhs, nRHS)
@@ -705,7 +707,7 @@ contains
       if ( this%gpu_is_used ) then
 #ifdef USE_GPU
          call gpu_solve_mat(this%dat(:,:,idx), this%nrow, this%nrow, &
-              &             this%pivot(:,idx), rhs, nRHS, handle, devInfo)
+              &             this%pivot(:,idx), rhs, nRHS, idx, handle, devInfo)
 #endif
       else
          call solve_mat(this%dat(:,:,idx), this%nrow, this%nrow, this%pivot(:,idx), &

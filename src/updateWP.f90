@@ -1,4 +1,4 @@
-#define NEW_SOLVE_UPDATEWP
+!#define NEW_SOLVE_UPDATEWP
 module updateWP_mod
    !
    ! This module handles the time advance of the poloidal potential w and the pressure p.
@@ -1009,7 +1009,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do
 #elif WITH_ACC_GPU
-            !$acc parallel loop
+            !$acc parallel loop async(mod(nLMB2,16))
 #endif
             do n_r_out=1,n_max_rSchemeOc
                p(lm1,n_r_out)=rhs(n_r_out)
@@ -1038,7 +1038,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do private(lm1,m1,nR)
 #elif WITH_ACC_GPU
-            !$acc parallel loop
+            !$acc parallel loop private(lm1,m1,nR) async(mod(nLMB2,16))
 #endif
             do lm=1,sizeLMB2(nLMB2,nLMB)
                lm1=lm22lm(lm,nLMB2,nLMB)
@@ -1165,7 +1165,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do private(lm1,m1,nR,n_r_out)
 #elif WITH_ACC_GPU
-            !$acc parallel loop private(lm1,m1,nR,n_r_out)
+            !$acc parallel loop private(lm1,m1,nR,n_r_out) async(mod(nLMB2,16))
 #endif
             do lm=1,sizeLMB2(nLMB2,nLMB)
                lm1=lm22lm(lm,nLMB2,nLMB)
@@ -1214,6 +1214,7 @@ contains
 
          end if ! Test of l /= 0
       end do
+      !$acc wait
       !$omp single
       call solve_counter%stop_count()
       !$omp end single

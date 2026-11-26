@@ -1,4 +1,4 @@
-#define NEW_SOLVE_UPDATEZ
+!#define NEW_SOLVE_UPDATEZ
 module updateZ_mod
    !
    ! This module handles the time advance of the toroidal potential z
@@ -746,7 +746,7 @@ contains
             !$omp target teams distribute parallel do &
             !$omp& private(tOmega_ma1, tOmega_ma2, tOmega_ic1, tOmega_ic2, lm1, m1, nR)
 #elif WITH_ACC_GPU
-            !$acc parallel loop
+            !$acc parallel loop private(tOmega_ma1, tOmega_ma2, tOmega_ic1, tOmega_ic2, lm1, m1, nR) async(mod(nLMB2,16))
 #endif
             do lm=1,sizeLMB2(nLMB2,nLMB)
                lm1=lm22lm(lm,nLMB2,nLMB)
@@ -881,7 +881,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do private(lm1, m1, n_r_out)
 #elif WITH_ACC_GPU
-            !$acc parallel loop
+            !$acc parallel loop private(lm1, m1, n_r_out) async(mod(nLMB2,16))
 #endif
             do lm=1,sizeLMB2(nLMB2,nLMB)
                lm1=lm22lm(lm,nLMB2,nLMB)
@@ -916,7 +916,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do
 #elif WITH_ACC_GPU
-            !$acc parallel loop
+            !$acc parallel loop async(mod(nLMB2,16))
 #endif
             do n_r_out=1,n_max_rSchemeOc
                z(lm1,n_r_out)=zero
@@ -928,6 +928,7 @@ contains
 #endif
          end if
       end do
+      !$acc wait
       !$omp single
       call solve_counter%stop_count(l_increment=.false.)
       !$omp end single

@@ -15,8 +15,6 @@ module dtB_arrays_mod
 
 #ifdef WITH_OMP_GPU
    !$omp declare target (dtB_arrays_t)
-!#elif WITH_ACC_GPU
-!   !$acc declare target (dtB_arrays_t)
 #endif
 
    type, public :: dtB_arrays_t
@@ -51,7 +49,8 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target enter data map(alloc: this)
 #elif WITH_ACC_GPU
-!      !$acc enter data create(this)
+      ! With deepcopy activated, there should not be a need to define GPU data here.
+      ! It is done in rIter_batched.f90 in subroutine initialize. (OA)
 #endif
 
       !--

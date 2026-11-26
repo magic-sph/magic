@@ -427,8 +427,10 @@ contains
 #endif
 
             lm=sizeLMB2(nLMB2,nLMB)
+!! (OA) The second time 2*lm is added temporary; 
+!! (OA) otherwise "Could not resolve generic procedure" at compilation
             call gpu_solve_mat(wpsMat(:,:,nLMB2),3*n_r_max,3*n_r_max, &
-                 &             wpsPivot(:,nLMB2),rhs1(:,:,0),2*lm,handle,devInfo)
+                 &             wpsPivot(:,nLMB2),rhs1(:,:,0),2*lm,2*lm,handle,devInfo)
 
             !-- Loop to reassemble fields
 #ifdef WITH_OMP_GPU

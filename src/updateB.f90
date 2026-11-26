@@ -1,4 +1,4 @@
-#define NEW_SOLVE_UPDATEB
+!#define NEW_SOLVE_UPDATEB
 module updateB_mod
    !
    ! This module handles the time advance of the magnetic field potentials
@@ -866,7 +866,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do private(lm1,m1,nR,ff,cimp,aimp)
 #elif WITH_ACC_GPU
-      !$acc parallel loop private(lm1,m1,nR,ff,cimp,aimp)
+            !$acc parallel loop private(lm1,m1,nR,ff,cimp,aimp) async(mod(nLMB2,16))
 #endif
             do lm=1,sizeLMB2(nLMB2,nLMB)
                lm1=lm22lm(lm,nLMB2,nLMB)
@@ -1112,7 +1112,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do private(lm1, m1, n_r_out)
 #elif WITH_ACC_GPU
-            !$acc parallel loop private(lm1, m1, n_r_out)
+            !$acc parallel loop private(lm1, m1, n_r_out) async(mod(nLMB2,16))
 #endif
             do lm=1,sizeLMB2(nLMB2,nLMB)
                lm1=lm22lm(lm,nLMB2,nLMB)
@@ -1162,7 +1162,7 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target teams distribute parallel do
 #elif WITH_ACC_GPU
-            !$acc parallel loop
+            !$acc parallel loop async(mod(nLMB2,16))
 #endif
             do n_r_out=1,n_max_rSchemeOc  ! outer core
                b(lm1,n_r_out) =zero
@@ -1177,7 +1177,7 @@ contains
 #ifdef WITH_OMP_GPU
                !$omp target teams distribute parallel do
 #elif WITH_ACC_GPU
-               !$acc parallel loop
+               !$acc parallel loop async(mod(nLMB2,16))
 #endif
                do n_r_out=1,n_cheb_ic_max
                   b_ic(lm1,n_r_out) =zero

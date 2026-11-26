@@ -1,4 +1,4 @@
-#define NEW_SOLVE_UPDATES
+!#define NEW_SOLVE_UPDATES
 module updateS_mod
    !
    ! This module handles the time advance of the entropy s.
@@ -500,7 +500,7 @@ contains
 #ifdef WITH_OMP_GPU
          !$omp target teams distribute parallel do private(lm1, l1, m1, nR)
 #elif WITH_ACC_GPU
-         !$acc parallel loop private(lm1, l1, m1, nR)
+         !$acc parallel loop private(lm1, l1, m1, nR) async(mod(nLMB2,16))
 #endif
          do lm=1,sizeLMB2(nLMB2,nLMB)
 
@@ -555,7 +555,7 @@ contains
 #ifdef WITH_OMP_GPU
          !$omp target teams distribute parallel do private(lm1, m1, n_r_out)
 #elif WITH_ACC_GPU
-         !$acc parallel loop private(lm1, m1, n_r_out)
+         !$acc parallel loop private(lm1, m1, n_r_out) async(mod(nLMB2,16))
 #endif
          do lm=1,sizeLMB2(nLMB2,nLMB)
             lm1=lm22lm(lm,nLMB2,nLMB)
@@ -579,6 +579,7 @@ contains
 #endif
 
       end do     ! loop over lm blocks
+      !$acc wait
       !$omp single
       call solve_counter%stop_count(l_increment=.false.)
       !$omp end single

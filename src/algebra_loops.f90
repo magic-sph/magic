@@ -7,6 +7,7 @@ module algebra_loops
 
    use constants, only: one
    use precision_mod
+use parallel_mod, only: rank
 
    implicit none
 
@@ -77,7 +78,6 @@ contains
                do i=kp1,n
                   dat(i,k,idx)=help*dat(i,k,idx)
                end do
-
                do j=kp1,n
                   do i=kp1,n
                      dat(i,j,idx)=dat(i,j,idx)-dat(k,j,idx)*dat(i,k,idx)
@@ -331,7 +331,6 @@ contains
       !-- Local variables:
       integer :: i, m, k, k1, nLMB2, l, nm1, nodd, nRHS
       complex(cp) :: help
-
       nm1=n-1
       nodd=mod(n,2)
 
@@ -340,7 +339,7 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target teams distribute parallel do private(i,m,k,k1,nLMB2,l,help)
 #elif WITH_ACC_GPU
-      !$acc parallel loop gang
+      !$acc parallel loop private(i,m,k,k1,nLMB2,l,help)
 #endif
       do nRHS=llm,ulm
 
@@ -362,7 +361,7 @@ contains
             k1=k+1
             rhs(k1,nRHS)=rhs(k1,nRHS)-rhs(k,nRHS)*dat(k1,k,nLMB2)
             !DIR$ CONCURRENT
-            !$acc loop vector independent
+            !$acc loop vector
             do i=k+2,n
                rhs(i,nRHS)=rhs(i,nRHS)-(rhs(k,nRHS)*dat(i,k,nLMB2) + &
                &                      rhs(k1,nRHS)*dat(i,k1,nLMB2))
@@ -380,7 +379,7 @@ contains
             rhs(k1,nRHS)=(rhs(k1,nRHS)-rhs(k,nRHS)*dat(k1,k,nLMB2)) * &
             &            dat(k1,k1,nLMB2)
             !DIR$ CONCURRENT
-            !$acc loop vector independent
+            !$acc loop vector
             do i=1,k-2
                rhs(i,nRHS)=rhs(i,nRHS)-rhs(k,nRHS)*dat(i,k,nLMB2) - &
                &           rhs(k1,nRHS)*dat(i,k1,nLMB2)
@@ -404,13 +403,13 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target teams distribute parallel do private(i,m,k,nLMB2,l,help)
 #elif WITH_ACC_GPU
-      !$acc parallel loop gang
+      !$acc parallel loop gang private(i,m,k,nLMB2,l,help)
+!! num_gangs(500)
 #endif
-      do nRHS=llm,ulm
 
+      do nRHS=llm,ulm
          l=lm2l(nRHS)
          nLMB2=l2nLMB2(l)
-
          !-- Permute vectors rhs
          !$acc loop seq
          do k=1,n
@@ -425,8 +424,9 @@ contains
          do k=1,n
 #ifdef WITH_OMP_GPU
             !DIR$ CONCURRENT
+#elif WITH_ACC_GPU
+            !$acc loop vector
 #endif
-            !$acc loop vector independent
             do i=k+1,n
                rhs(i,nRHS)=rhs(i,nRHS)-rhs(k,nRHS)*dat(i,k,nLMB2)
             end do
@@ -438,8 +438,9 @@ contains
             rhs(k,nRHS) =rhs(k,nRHS)*dat(k,k,nLMB2)
 #ifdef WITH_OMP_GPU
             !DIR$ CONCURRENT
+#elif WITH_ACC_GPU
+            !$acc loop vector
 #endif
-            !$acc loop vector independent
             do i=1,k-1
                rhs(i,nRHS)=rhs(i,nRHS)-rhs(k,nRHS)*dat(i,k,nLMB2)
             end do

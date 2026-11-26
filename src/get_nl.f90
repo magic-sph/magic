@@ -199,7 +199,6 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target exit data map(release:this)
 #elif WITH_ACC_GPU
-!      !$acc exit data delete(this)
 #endif
 
       deallocate( this%Advr, this%Advt, this%Advp, this%LFr, this%LFt, this%LFp )

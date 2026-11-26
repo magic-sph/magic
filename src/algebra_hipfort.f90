@@ -73,10 +73,11 @@ contains
 #elif WITH_ACC_GPU
       !$acc host_data use_device(a, pivot, tmpr, tmpi, devInfo)
 #endif
-      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
-      &                               c_loc(tmpr), n, c_loc(devInfo),1))
-      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
-      &                               c_loc(tmpi), n, c_loc(devInfo),1))
+!      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &  (OA) to implement calls
+!      to cublas
+!      &                               c_loc(tmpr), n, c_loc(devInfo),1))
+!      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
+!      &                               c_loc(tmpi), n, c_loc(devInfo),1))
 #ifdef WITH_OMP_GPU
       !$omp end target data
 #elif WITH_ACC_GPU
@@ -88,7 +89,7 @@ contains
 
    end subroutine gpu_solve_mat_complex_rhs
 !-----------------------------------------------------------------------------
-   subroutine gpu_solve_mat_real_rhs_multi(a,len_a,n,pivot,rhs,nRHSs,handle,devInfo)
+   subroutine gpu_solve_mat_real_rhs_multi(a,len_a,n,pivot,rhs,nRHSs,idx,handle,devInfo)
       !
       !  This routine does the backward substitution into a LU-decomposed real
       !  matrix a (to solve a * x = bc ) simultaneously for nRHSs real
@@ -101,10 +102,31 @@ contains
       integer,  intent(in)       :: pivot(n)    ! pivot pointer of length n
       real(cp), intent(in)       :: a(len_a,n)  ! real n X n matrix
       integer,  intent(in)       :: nRHSs       ! number of right-hand sides
-
-      real(cp), intent(inout)    :: rhs(:,:) ! on input RHS of problem
-      integer,  intent(inout)    :: devInfo(:)
+      
+      integer,optional,intent(in)    :: idx     ! l (to serve as a unique GPU stream
+      real(cp), intent(inout)    :: rhs(:,:)    ! on input RHS of problem
       type(c_ptr), intent(inout) :: handle
+      integer,  intent(inout)    :: devInfo(:)
+
+#ifdef WITH_ACC_GPU
+      integer, parameter :: batchSize=1
+      type(c_devptr) :: devptrA(batchSize), devptrRhs(batchSize)
+      integer :: k
+      integer(c_int) :: cuInfo
+      type(cublasHandle) :: cuHandle
+
+      !$acc host_data use_device(a, rhs)
+      do k = 1, batchSize
+         devptrA(k)=c_devloc(a(1,1))
+         devptrRhs(k)=c_devloc(rhs(1,1))
+      end do
+      !$acc end host_data
+      !$acc enter data copyin(devptrA, devptrRhs) async(mod(idx,16))
+
+      cuInfo = cublasCreate(cuHandle)
+      cuInfo = cublasSetStream(cuHandle, acc_get_cuda_stream(mod(idx,16)))
+!     cuInfo = cublasSetStream(cuHandle, acc_get_cuda_stream(acc_async_sync))
+#endif
 
 #if (DEFAULT_PRECISION==sngl)
 #ifdef WITH_OMP_GPU
@@ -126,14 +148,19 @@ contains
       &                               c_loc(rhs(1:n,:)), n, c_loc(devInfo)))
       !$omp end target data
 #elif WITH_ACC_GPU
-      !$acc host_data use_device(a, pivot, rhs, devInfo)
-      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, nRHSs, c_loc(a(1:n,1:n)), n, c_loc(pivot(1:n)), &
-      &                               c_loc(rhs(1:n,:)), n, c_loc(devInfo),1))
+      !$acc host_data use_device(devptrA, pivot, devptrRhs)
+      cuInfo  = cublasDgetrsBatched(cuHandle, CUBLAS_OP_N, n, nRHSs, devptrA, len_a, pivot, devptrRhs, n, devInfo(1), batchSize)
       !$acc end host_data
+      !$acc exit data delete(devptrA, devptrRhs) async(mod(idx,16))
+      !$acc update host(devInfo) async(mod(idx,16))
 #endif
 #endif
 
+#ifdef WITH_OMP_GPU
       call hipCheck(hipDeviceSynchronize())
+#elif WITH_ACC_GPU
+      cuInfo = cublasDestroy(cuHandle)
+#endif
 
    end subroutine gpu_solve_mat_real_rhs_multi
 !-----------------------------------------------------------------------------
@@ -178,8 +205,8 @@ contains
 #elif WITH_ACC_GPU
       !$acc host_data use_device(a, pivot, rhs, devInfo)
 #endif
-      call hipblasCheck(hipblasSgetrs(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
-      &                               c_loc(rhs), n, c_loc(devInfo)))
+!      call hipblasCheck(hipblasSgetrs(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &  !!! OA to implement
+!      &                               c_loc(rhs), n, c_loc(devInfo)))
 #ifdef WITH_OMP_GPU
       !$omp end target data
 #elif WITH_ACC_GPU
