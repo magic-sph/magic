@@ -60,41 +60,61 @@ contains
       type(gpu_blas_handle), intent(inout) :: handle
       integer,     intent(inout) :: devInfo(:)
 
+#ifdef WITH_ACC_GPU
+      integer, parameter :: batchSize=1
+      type(c_devptr) :: devptrA(batchSize), devptrRhsr(batchSize), devptrRhsi(batchSize)
+      integer :: k
+
+      !$acc host_data use_device(a, tmpr, tmpi)
+      do k = 1, batchSize
+         devptrA(k)=c_devloc(a(1,1))
+         devptrRhsr(k)=c_devloc(tmpr(1))
+         devptrRhsi(k)=c_devloc(tmpi(1))
+      end do
+      !$acc end host_data
+      !$acc enter data copyin(devptrA,devptrRhsr,devptrRhsi)
+
+      handle%info = cublasSetStream(handle%handle, acc_get_cuda_stream(acc_async_sync))
+#endif
+
 #if (DEFAULT_PRECISION==sngl)
 #ifdef WITH_OMP_GPU
       !$omp target data use_device_addr(a, pivot, tmpr, tmpi, devInfo)
-#elif WITH_ACC_GPU
-      !$acc host_data use_device(a, pivot, tmpr, tmpi, devInfo)
-#endif
-      call hipblasCheck(hipblasSgetrs(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
+      call hipblasCheck(hipblasSgetrs(handle%handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
       &                               c_loc(tmpr), n, c_loc(devInfo)))
-      call hipblasCheck(hipblasSgetrs(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
+      call hipblasCheck(hipblasSgetrs(handle%handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
       &                               c_loc(tmpi), n, c_loc(devInfo)))
-#ifdef WITH_OMP_GPU
       !$omp end target data
 #elif WITH_ACC_GPU
+      !$acc host_data use_device(devptrA, pivot, devptrRhsr,devptrRhsi)
+      handle%info  = cublasSgetrsBatched(handle%handle, CUBLAS_OP_N, n, 1, devptrA, len_a, pivot, devptrRhsr, n, devInfo(1), batchSize)
+      handle%info  = cublasSgetrsBatched(handle%handle, CUBLAS_OP_N, n, 1, devptrA, len_a, pivot, devptrRhsi, n, devInfo(1), batchSize)
       !$acc end host_data
+      !$acc exit data delete(devptrA, devptrRhsr, devptrRhsi)
+      !$acc update host(devInfo)
 #endif
 #elif (DEFAULT_PRECISION==dble)
       !-- NOTE: We can replace these two calls by a single to hipblasZgetrs direcly on input complex rhs
 #ifdef WITH_OMP_GPU
       !$omp target data use_device_addr(a, pivot, tmpr, tmpi, devInfo)
-#elif WITH_ACC_GPU
-      !$acc host_data use_device(a, pivot, tmpr, tmpi, devInfo)
-#endif
-!      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &  (OA) to implement calls
-!      to cublas
-!      &                               c_loc(tmpr), n, c_loc(devInfo),1))
-!      call hipblasCheck(hipblasDgetrsBatched(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
-!      &                               c_loc(tmpi), n, c_loc(devInfo),1))
-#ifdef WITH_OMP_GPU
+      call hipblasCheck(hipblasDgetrsBatched(handle%handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
+      &                               c_loc(tmpr), n, c_loc(devInfo),1))
+      call hipblasCheck(hipblasDgetrsBatched(handle%handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &
+      &                               c_loc(tmpi), n, c_loc(devInfo),1)) 
       !$omp end target data
 #elif WITH_ACC_GPU
+      !$acc host_data use_device(devptrA, pivot, devptrRhsr,devptrRhsi)
+      handle%info  = cublasDgetrsBatched(handle%handle, CUBLAS_OP_N, n, 1, devptrA, len_a, pivot, devptrRhsr, n, devInfo(1), batchSize)
+      handle%info  = cublasDgetrsBatched(handle%handle, CUBLAS_OP_N, n, 1, devptrA, len_a, pivot, devptrRhsi, n, devInfo(1), batchSize)
       !$acc end host_data
+      !$acc exit data delete(devptrA, devptrRhsr, devptrRhsi)
+      !$acc update host(devInfo)
 #endif
 #endif
 
+#ifdef WITH_OMP_GPU
       call hipCheck(hipDeviceSynchronize())
+#endif
 
    end subroutine gpu_solve_mat_complex_rhs
 !-----------------------------------------------------------------------------
@@ -112,7 +132,7 @@ contains
       real(cp), intent(in)       :: a(len_a,n)  ! real n X n matrix
       integer,  intent(in)       :: nRHSs       ! number of right-hand sides
       
-      integer,optional,intent(in)    :: idx     ! l (to serve as a unique GPU stream
+      integer,optional,intent(in)    :: idx     ! l to set GPU stream in consistency with ACC stream in updates
       real(cp), intent(inout)    :: rhs(:,:)    ! on input RHS of problem
       type(gpu_blas_handle), intent(inout) :: handle
       integer,  intent(inout)    :: devInfo(:)
@@ -120,7 +140,10 @@ contains
 #ifdef WITH_ACC_GPU
       integer, parameter :: batchSize=1
       type(c_devptr) :: devptrA(batchSize), devptrRhs(batchSize)
-      integer :: k
+      integer :: k, stream
+
+      ! Distribute calls to cuBlas among 16 GPU streams
+      stream = mod(idx,16)
 
       !$acc host_data use_device(a, rhs)
       do k = 1, batchSize
@@ -128,24 +151,23 @@ contains
          devptrRhs(k)=c_devloc(rhs(1,1))
       end do
       !$acc end host_data
-      !$acc enter data copyin(devptrA, devptrRhs) async(mod(idx,16))
+      !$acc enter data copyin(devptrA, devptrRhs) async(stream)
 
-      handle%info = cublasSetStream(handle%handle, acc_get_cuda_stream(mod(idx,16)))
-!      handle%info = cublasSetStream(handle, acc_get_cuda_stream(acc_async_sync))
+      handle%info = cublasSetStream(handle%handle, acc_get_cuda_stream(stream))
 #endif
 
 #if (DEFAULT_PRECISION==sngl)
 #ifdef WITH_OMP_GPU
       !$omp target data use_device_addr(a, pivot, rhs, devInfo)
-#elif WITH_ACC_GPU
-      !$acc host_data use_device(a, pivot, rhs, devInfo)
-#endif
       call hipblasCheck(hipblasSgetrs(handle%handle, HIPBLAS_OP_N, n, nRHSs, c_loc(a(1:n,1:n)), n, c_loc(pivot(1:n)), &
       &                               c_loc(rhs(1:n,:)), n, c_loc(devInfo)))
-#ifdef WITH_OMP_GPU
       !$omp end target data
 #elif WITH_ACC_GPU
+      !$acc host_data use_device(devptrA, pivot, devptrRhs)
+      handle%info  = cublasSgetrsBatched(handle%handle, CUBLAS_OP_N, n, nRHSs, devptrA, len_a, pivot, devptrRhs, n, devInfo(1), batchSize)
       !$acc end host_data
+      !$acc exit data delete(devptrA, devptrRhs) async(stream)
+      !$acc update host(devInfo) async(stream)
 #endif
 #elif (DEFAULT_PRECISION==dble)
 #ifdef WITH_OMP_GPU
@@ -157,8 +179,8 @@ contains
       !$acc host_data use_device(devptrA, pivot, devptrRhs)
       handle%info  = cublasDgetrsBatched(handle%handle, CUBLAS_OP_N, n, nRHSs, devptrA, len_a, pivot, devptrRhs, n, devInfo(1), batchSize)
       !$acc end host_data
-      !$acc exit data delete(devptrA, devptrRhs) async(mod(idx,16))
-      !$acc update host(devInfo) async(mod(idx,16))
+      !$acc exit data delete(devptrA, devptrRhs) async(stream)
+      !$acc update host(devInfo) async(stream)
 #endif
 #endif
 
@@ -205,15 +227,15 @@ contains
 #if (DEFAULT_PRECISION==sngl)
 #ifdef WITH_OMP_GPU
       !$omp target data use_device_addr(a, pivot, rhs, devInfo)
-#elif WITH_ACC_GPU
-      !$acc host_data use_device(a, pivot, rhs, devInfo)
-#endif
-!      call hipblasCheck(hipblasSgetrs(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &  !!! OA to implement
-!      &                               c_loc(rhs), n, c_loc(devInfo)))
-#ifdef WITH_OMP_GPU
+      call hipblasCheck(hipblasSgetrs(handle, HIPBLAS_OP_N, n, 1, c_loc(a), len_a, c_loc(pivot), &  !!! OA to implement
+      &                               c_loc(rhs), n, c_loc(devInfo)))
       !$omp end target data
 #elif WITH_ACC_GPU
+      !$acc host_data use_device(devptrA, pivot, devptrRhs)
+      handle%info  = cublasSgetrsBatched(handle%handle, CUBLAS_OP_N, n, 1, devptrA, len_a, pivot, devptrRhs, n, devInfo(1), batchSize)
       !$acc end host_data
+      !$acc exit data delete(devptrA, devptrRhs)
+      !$acc update host(devInfo)
 #endif
 #elif (DEFAULT_PRECISION==dble)
 #ifdef WITH_OMP_GPU
