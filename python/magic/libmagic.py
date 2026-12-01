@@ -903,37 +903,75 @@ def thetaderavg(data, colat=None, order=4):
     else:
         th = colat
 
+    if order == 2:  # Weight factors for inner points on an irregular grid
+        hp = np.roll(th,-1)-th
+        hm = th-np.roll(th,1)
+        w_1 = -hp/(hm*(hm+hp))
+        w0 = 1/hm-1/hp
+        w1 = hm/(hp*(hm+hp))
+        w2 = np.zeros_like(w1)
+        w_2 = np.zeros_like(w1)
+    elif order == 4:
+        h1 = np.roll(th,-1)-th
+        h2 = np.roll(th,-2)-th
+        h_1 = th-np.roll(th,1)
+        h_2 = th-np.roll(th,2)
+        w1 = h_2*h_1*h2/(h1*(h_2+h1)*(h_1+h1)*(h2-h1))
+        w_1 = -h_2*h1*h2/(h_1*(h_2-h_1)*(h_1+h1)*(h_1+h2))
+        w2 = -h_2*h_1*h1/(h2*(h_2+h2)*(h_1+h2)*(h2-h1))
+        w_2 = h_1*h1*h2/(h_2*(h_2-h_1)*(h_2+h1)*(h_2+h2))
+        w0 = 1/h_2+1/h_1-1/h1-1/h2
+
     if len(data.shape) == 3: # 3-D
-        if order == 2:
-            der = (np.roll(data,-1,axis=1)-np.roll(data,1,axis=1)) / \
-                  (np.roll(th[None, :, None],-1)-np.roll(th[None, :, None],1))
-            der[:, 0, :] = (data[:, 1, :]-data[:, 0, :])/(th[1]-th[0])
-            der[:, -1, :] = (data[:, -1, :]-data[:, -2, :])/(th[-1]-th[-2])
-        elif order == 4:
-            der = (-np.roll(data,-2,axis=1)+8.*np.roll(data,-1,axis=1) \
-                   -8.*np.roll(data, 1,axis=1)+np.roll(data, 2,axis=1)) / \
-                  (-np.roll(th[None, :, None],-2)+8*np.roll(th[None, :, None],-1) \
-                   -8*np.roll(th[None, :, None],1)+np.roll(th[None, :, None],2))
-            der[:, 1, :] = (data[:, 2, :]-data[:, 0, :])/(th[2]-th[0])
-            der[:, -2, :] = (data[:, -1, :]-data[:, -3, :])/(th[-1]-th[-3])
-            der[:, 0, :] = (data[:, 1, :]-data[:, 0, :])/(th[1]-th[0])
-            der[:, -1, :] = (data[:, -1, :]-data[:, -2, :])/(th[-1]-th[-2])
+        der = w_2[None, :, None]*np.roll(data, 2,axis=1) + \
+              w_1[None, :, None]*np.roll(data, 1,axis=1) + \
+              w0[None, :, None]*data + \
+              w1[None, :, None]*np.roll(data, -1,axis=1) + \
+              w2[None, :, None]*np.roll(data, -2,axis=1)
+        if order == 4:
+            # 2nd order on itheta=1 and -2:
+            hp = th[2]-th[1]
+            hm = th[1]-th[0]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[:, 1, :] = w1*data[:, 2, :]+w0*data[:, 1, :]+w_1*data[:, 0, :]
+            der[:, -2, :] = -w_1*data[:, -1, :]-w0*data[:, -2, :]-w1*data[:, -3, :]
+
+        # First-order on the end points
+        h1 = th[1]-th[0]
+        h2 = th[2]-th[0]
+        w0 =-1/h1-1/h2
+        w1 = h2/(h1*(h2-h1))
+        w2 = -h1/(h2*(h2-h1))
+        der[:, 0, :] = w2*data[:, 2, :]+w1*data[:, 1, :]+w0*data[:, 0, :]
+        der[:, -1, :] = -w2*data[:, -3, :]-w1*data[:, -2, :]-w0*data[:, -1, :]
 
     elif len(data.shape) == 2: #2-D
-        if order == 2:
-            der = (np.roll(data,-1,axis=0)-np.roll(data,1,axis=0)) / \
-                  (np.roll(th[:, None],-1)-np.roll(th[:, None],1))
-            der[0, :] = (data[1, :]-data[0, :])/(th[1]-th[0])
-            der[-1, :] = (data[-1, :]-data[-2, :])/(th[-1]-th[-2])
-        elif order == 4:
-            der = (-np.roll(data,-2,axis=0)+8.*np.roll(data,-1,axis=0)-\
-                  8.*np.roll(data,1,axis=0)+np.roll(data,2,axis=0)) / \
-                  (-np.roll(th[:, None],-2)+8*np.roll(th[:, None],-1)-\
-                   8.*np.roll(th[:, None],1)+np.roll(th[:, None],2))
-            der[1, :] = (data[2, :]-data[0, :])/(th[2]-th[0])
-            der[-2, :] = (data[-1, :]-data[-3, :])/(th[-1]-th[-3])
-            der[0, :] = (data[1, :]-data[0, :])/(th[1]-th[0])
-            der[-1, :] = (data[-1, :]-data[-2, :])/(th[-1]-th[-2])
+        der = w_2[:, None]*np.roll(data, 2, axis=0) + \
+              w_1[:, None]*np.roll(data, 1, axis=0) + \
+              w0[:, None]*data + \
+              w1[:, None]*np.roll(data, -1, axis=0) + \
+              w2[:, None]*np.roll(data, -2, axis=0)
+        if order == 4:
+            # 2nd order on itheta=1 and -2:
+            hp = th[2]-th[1]
+            hm = th[1]-th[0]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[1, :] = w1*data[2, :]+w0*data[1, :]+w_1*data[0, :]
+            # Symmetric grid spacing:
+            der[-2, :] = -w_1*data[-1, :]-w0*data[-2, :]-w1*data[-3, :]
+
+        # Second-order on the end points
+        h1 = th[1]-th[0]
+        h2 = th[2]-th[0]
+        w0 =-1/h1-1/h2
+        w1 = h2/(h1*(h2-h1))
+        w2 = -h1/(h2*(h2-h1))
+        der[0, :] = w2*data[2, :]+w1*data[1, :]+w0*data[0, :]
+        der[-1, :] = -w2*data[-3, :]-w1*data[-2, :]-w0*data[-1, :]
 
     return der
 
