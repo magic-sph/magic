@@ -797,6 +797,7 @@ contains
          tide_fac22p = 0.0_cp
          tide_fac22n = 0.0_cp
       end if
+
    end subroutine preCalc
 !-------------------------------------------------------------------------------
    subroutine preCalcTimes(time,n_time_step)
