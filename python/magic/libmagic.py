@@ -815,23 +815,29 @@ def phideravg(data, minc=1, order=4):
     :rtype: numpy.ndarray
     """
     nphi = data.shape[0]
-    dphi = 2.*np.pi/minc/(nphi-1.)
+    if abs(data[0, ...]-data[-1, ...]).max() > 100*np.finfo(data.dtype).eps:
+        dphi = 2.*np.pi/minc/nphi
+        last_idx = -1
+        next_idx = 0
+    else:
+        dphi = 2.*np.pi/minc/(nphi-1)
+        last_idx = -2
+        next_idx = 1
     if order == 2:
         der = (np.roll(data, -1,  axis=0)-np.roll(data, 1, axis=0))/(2.*dphi)
-        der[0, ...] = (data[1, ...]-data[-2, ...])/(2.*dphi)
-        der[-1, ...] = der[0, ...]
+        der[0, ...] = (data[1, ...]-data[last_idx, ...])/(2.*dphi)
+        der[-1, ...] = (data[next_idx, ...]-data[-2, ...])/(2.*dphi)
     elif order == 4:
-        der = (   -np.roll(data,-2,axis=0) \
-               +8.*np.roll(data,-1,axis=0) \
-               -8.*np.roll(data, 1,axis=0)  \
-                  +np.roll(data, 2,axis=0)   )/(12.*dphi)
+        der = (   -np.roll(data,-2,axis=0)+8.*np.roll(data,-1,axis=0) \
+               -8.*np.roll(data, 1,axis=0)+np.roll(data, 2,axis=0)   )/(12.*dphi)
         der[1, ...] = (-data[3, ...]+8.*data[2, ...]-\
-                       8.*data[0, ...] +data[-2, ...])/(12.*dphi)
-        der[-2, ...] = (-data[0, ...]+8.*data[-1, ...]-\
+                       8.*data[0, ...] +data[last_idx, ...])/(12.*dphi)
+        der[-2, ...] = (-data[next_idx, ...]+8.*data[-1, ...]-\
                        8.*data[-3, ...]+data[-4, ...])/(12.*dphi)
         der[0, ...] = (-data[2, ...]+8.*data[1, ...]-\
+                       8.*data[last_idx, ...] +data[last_idx-1, ...])/(12.*dphi)
+        der[-1, ...] = (-data[next_idx+1, ...]+8.*data[next_idx, ...]-\
                        8.*data[-2, ...] +data[-3, ...])/(12.*dphi)
-        der[-1, ...] = der[0, ...]
     return der
 
 def rderavg(data, rad, exclude=False):
