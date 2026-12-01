@@ -39,7 +39,7 @@ module preCalculations
        &                          ktops, kbots, interior_model, r_LCR,     &
        &                          n_r_LCR, mode, tmagcon, oek, Bn, imagcon,&
        &                          ktopxi, kbotxi, epscxi, epscxi0, sc, osc,&
-       &                          ChemFac, raxi, Po, prec_angle
+       &                          ChemFac, raxi, Po, prec_angle, prec_fac
    use horizontal_data, only: horizontal
    use integration, only: rInt_R
    use useful, only: logWrite, abortRun
@@ -163,7 +163,12 @@ contains
 
       oek = CorFac
 
-      if ( l_precession ) CorFac = CorFac*(one+po*cos(prec_angle))
+      if ( l_precession ) then
+         prec_fac=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)
+         CorFac = CorFac*(one+po*cos(prec_angle))
+      else
+         prec_fac=0.0_cp
+      end if
 
       ! Note: BuoFac is the factor used in front of the buoyancy force.
       !       In the scaling used here its

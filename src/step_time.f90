@@ -26,7 +26,7 @@ module step_time_mod
        &            l_DTrMagSpec, lVerbose, l_b_nl_icb, l_par,         &
        &            l_b_nl_cmb, l_FluxProfs, l_ViscBcCalc, l_perpPar,  &
        &            l_HT, l_dtBmovie, l_heat, l_conv, l_movie,         &
-       &            l_runTimeLimit, l_save_out, l_bridge_step, l_precession,         &
+       &            l_runTimeLimit, l_save_out, l_bridge_step,         &
        &            l_dt_cmb_field, l_chemical_conv, l_mag_kin, l_hemi,&
        &            l_power, l_double_curl, l_PressGraph, l_probe,     &
        &            l_AB1, l_finite_diff, l_cond_ic, l_single_matrix,  &
@@ -64,7 +64,7 @@ module step_time_mod
    use updatePhi_mod, only: get_phase_rhs_imp, get_phase_rhs_imp_ghost, phi_ghost, &
        &                    fill_ghosts_Phi
    use updateZ_mod, only: get_tor_rhs_imp, get_tor_rhs_imp_ghost, z_ghost, &
-       &                  fill_ghosts_Z, update_prec_force
+       &                  fill_ghosts_Z
    use output_mod, only: output
    use time_schemes, only: type_tscheme
    use useful, only: l_correct_step, logWrite
@@ -744,7 +744,6 @@ contains
             !-- Boundary motion and Poincare force for this stage (they still
             !-- hold their values at timeLast for start_from_another_scheme above)
             if ( l_vr_cmb .or. l_vr_icb ) call update_boundary_flow(timeStage)
-            if ( l_precession ) call update_prec_force(timeStage)
 
             !---------------
             !-- LM Loop (update routines)
@@ -781,7 +780,6 @@ contains
          !----------------------------
          if ( tscheme%l_assembly ) then
             if ( l_vr_cmb .or. l_vr_icb ) call update_boundary_flow(time)
-            if ( l_precession ) call update_prec_force(time)
             if ( l_parallel_solve ) then
                call assemble_stage_Rdist(time, omega_ic, omega_ic1, omega_ma, omega_ma1,&
                     &                    dwdt, dzdt, dpdt, dsdt, dxidt, dphidt, dbdt,   &

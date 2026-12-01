@@ -14,8 +14,8 @@ module power
        &                       or2, O_r_ic2, lambda, temp0, or1,      &
        &                       O_r_ic, rgrav, r_ic, dr_fac_ic,        &
        &                       alpha0, orho1, otemp1, beta, visc
-   use physical_parameters, only: kbotv, ktopv, opm, LFfac, BuoFac, &
-       &                          ChemFac, ThExpNb, ViscHeatFac
+   use physical_parameters, only: kbotv, ktopv, opm, LFfac, BuoFac, prec_fac, &
+       &                          ChemFac, ThExpNb, ViscHeatFac, oek
    use num_param, only: tScale, eScale
    use blocking, only: lo_map, st_map, llm, ulm, llmMag, ulmMag
    use horizontal_data, only: dLh, gauss, O_sin_theta_E2, cosn_theta_E2
@@ -27,7 +27,6 @@ module power
    use useful, only: cc2real, cc22real, round_off
    use integration, only: rInt_R, rIntIC
    use outRot, only: get_viscous_torque
-   use updateZ_mod, only: prec_force
    use constants, only: one, two, half, pi, third
 
    implicit none
@@ -140,21 +139,20 @@ contains
       real(cp) :: z10ICB,z10CMB,drz10ICB,drz10CMB
       real(cp) :: powerIC,powerMA
       real(cp) :: powerDiffOld,powerDiffT
-      complex(cp) :: laplace,Bh
+      complex(cp) :: laplace,Bh,prec_force
       character(len=76) :: fileName
 
 
       !-- Poincare force for precession: it only acts on z(l=1,m=1) as
-      !-- d/dt(dLh*z/r**2) = prec_force (see updateZ), hence its power is
+      !-- d/dt(dLh*z/r**2) = prec_force hence its power is
       !-- eScale*Int( r**2/rho*cc22real(z11,prec_force) dr )
-      !-- prec_force has been computed in step_time for the current time
-
       do n_r=1,n_r_max
 
          prec_r(n_r)=0.0_cp
          if ( l_precession ) then
             do lm=llm,ulm
                if ( lo_map%lm2l(lm) == 1 .and. lo_map%lm2m(lm) == 1 ) then
+                  prec_force=prec_fac*cmplx(sin(oek*time),-cos(oek*time),kind=cp)
                   prec_r(n_r)=eScale*orho1(n_r)*r(n_r)*r(n_r)* &
                   &           cc22real(z(lm,n_r),prec_force,1)
                end if

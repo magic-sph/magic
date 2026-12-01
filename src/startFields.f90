@@ -25,7 +25,7 @@ module start_fields
        &            l_mag_kin, l_mag_LF, l_temperature_diff, l_onset,    &
        &            l_chemical_conv, l_anelastic_liquid, l_save_out,     &
        &            l_parallel_solve, l_mag_par_solve, l_phase_field,    &
-       &            l_single_matrix, l_non_adia, l_precession
+       &            l_single_matrix, l_non_adia
    use init_fields, only: l_start_file, init_s1, init_b1, tops, pt_cond,  &
        &                  initV, initS, initB, initXi, ps_cond,           &
        &                  start_file, init_xi1, topxi, xi_cond, omega_ic1,&
@@ -51,7 +51,7 @@ module start_fields
    use updatePhi_mod, only: get_phase_rhs_imp, get_phase_rhs_imp_ghost, phi_ghost, &
        &                   fill_ghosts_Phi
    use updateZ_mod, only: get_tor_rhs_imp, get_tor_rhs_imp_ghost, z_ghost, &
-       &                  fill_ghosts_Z, update_prec_force
+       &                  fill_ghosts_Z
    use updateB_mod, only: get_mag_rhs_imp, get_mag_ic_rhs_imp, b_ghost, aj_ghost, &
        &                  get_mag_rhs_imp_ghost, fill_ghosts_B
 
@@ -349,7 +349,6 @@ contains
 
       !----- Boundary motion and Poincare force at the starting time
       if ( l_vr_cmb .or. l_vr_icb ) call update_boundary_flow(time)
-      if ( l_precession ) call update_prec_force(time)
 
       !----- Assemble initial implicit terms
       if ( l_chemical_conv ) then
