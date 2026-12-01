@@ -272,7 +272,7 @@ contains
       end do
 
       if ( lStop ) then
-         write(output_unit,*) '! Increase sizeLMB2max in m_blocking.F90!'
+         write(output_unit,*) '! Increase sizeLMB2max in blocking.f90!'
          write(output_unit,*) '! to at least:',size
          call abortRun('Stop run in blocking')
       end if
