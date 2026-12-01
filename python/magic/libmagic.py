@@ -840,7 +840,7 @@ def phideravg(data, minc=1, order=4):
                        8.*data[-2, ...] +data[-3, ...])/(12.*dphi)
     return der
 
-def rderavg(data, rad, exclude=False):
+def rderavg(data, rad, exclude=False, order=2):
     """
     Radial derivative of an input array
 
@@ -853,6 +853,8 @@ def rderavg(data, rad, exclude=False):
     :type rad: numpy.ndarray
     :param exclude: when set to True, exclude the first and last radial grid points
                     and replace them by a spline extrapolation (default is False)
+    :param order: order of the finite-difference scheme (possible values are 2 or 4)
+    :type order: int
     :type exclude: bool
     :returns: the radial derivative of the input array
     :rtype: numpy.ndarray
@@ -896,12 +898,50 @@ def rderavg(data, rad, exclude=False):
         else:
             der = np.tensordot(data, d1, axes=[2, 1])
     else:
-        denom = np.roll(grid, -1) - np.roll(grid, 1)
-        denom[0] = grid[1]-grid[0]
-        denom[-1] = grid[-1]-grid[-2]
-        der = (np.roll(data, -1,  axis=-1)-np.roll(data, 1, axis=-1))/denom
-        der[..., 0] = (data[..., 1]-data[..., 0])/(grid[1]-grid[0])
-        der[..., -1] = (data[..., -1]-data[..., -2])/(grid[-1]-grid[-2])
+        if order == 2:
+            der = np.gradient(data, grid, edge_order=2, axis=-1)
+        elif order == 4:
+            h1 = np.roll(grid,-1)-grid
+            h2 = np.roll(grid,-2)-grid
+            h_1 = grid-np.roll(grid,1)
+            h_2 = grid-np.roll(grid,2)
+            w1 = h_2*h_1*h2/(h1*(h_2+h1)*(h_1+h1)*(h2-h1))
+            w_1 = -h_2*h1*h2/(h_1*(h_2-h_1)*(h_1+h1)*(h_1+h2))
+            w2 = -h_2*h_1*h1/(h2*(h_2+h2)*(h_1+h2)*(h2-h1))
+            w_2 = h_1*h1*h2/(h_2*(h_2-h_1)*(h_2+h1)*(h_2+h2))
+            w0 = 1/h_2+1/h_1-1/h1-1/h2
+            der = w_2*np.roll(data, 2, axis=-1) + w_1*np.roll(data, 1, axis=-1) + \
+                  w0*data + w1*np.roll(data, -1, axis=-1) + w2*np.roll(data, -2, axis=-1)
+
+            # 2nd order centered schemes for ir=1 and ir=-2
+            hp = grid[2]-grid[1]
+            hm = grid[1]-grid[0]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[..., 1] = w1*data[..., 2]+w0*data[..., 1]+w_1*data[..., 0]
+
+            hp = grid[-1]-grid[-2]
+            hm = grid[-2]-grid[-3]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[..., -2] = w1*data[..., -1]+w0*data[..., -2]+w_1*data[..., -3]
+
+            # 2nd order de-center schemes for boundary points
+            h1 = grid[1]-grid[0]
+            h2 = grid[2]-grid[0]
+            w0 =-1/h1-1/h2
+            w1 = h2/(h1*(h2-h1))
+            w2 = -h1/(h2*(h2-h1))
+            der[..., 0] = w2*data[..., 2]+w1*data[..., 1]+w0*data[..., 0]
+
+            h1 = grid[-2]-grid[-1]
+            h2 = grid[-3]-grid[-1]
+            w0 =-1/h1-1/h2
+            w1 = h2/(h1*(h2-h1))
+            w2 = -h1/(h2*(h2-h1))
+            der[..., -1] = w2*data[..., -3]+w1*data[..., -2]+w0*data[..., -1]
 
     return der
 
@@ -965,7 +1005,7 @@ def thetaderavg(data, colat=None, order=4):
             der[:, 1, :] = w1*data[:, 2, :]+w0*data[:, 1, :]+w_1*data[:, 0, :]
             der[:, -2, :] = -w_1*data[:, -1, :]-w0*data[:, -2, :]-w1*data[:, -3, :]
 
-        # First-order on the end points
+        # 2nd order on the end points
         h1 = th[1]-th[0]
         h2 = th[2]-th[0]
         w0 =-1/h1-1/h2
