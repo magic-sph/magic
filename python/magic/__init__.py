@@ -7,6 +7,7 @@ from .graph import *
 from .surf import *
 from .spectrum import MagicSpectrum, MagicSpectrum2D
 from .movie import *
+from .movie2vtk import *
 from .TOreaders import *
 from .cyl import *
 from .compSims import *

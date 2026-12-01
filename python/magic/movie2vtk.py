@@ -8,17 +8,12 @@ from magic.movie import getNlines, Movie
 from magic.libmagic import symmetrize
 
 try:
-    try: # Version 2 changed naming convention of functions
-        #import evtk
-        from evtk.hl import structuredToVTK
-        #gridToVTK = evtk.hl.structuredToVTK
-        gridToVTK = structuredToVTK
-    except:
-        import evtk
-        gridToVTK = evtk.hl.gridToVTK
-except:
-    print("movie2vtk requires the use of evtk library!")
-    print("You can get it from https://github.com/paulo-herrera/PyEVTK")
+    from pyevtk.hl import gridToVTK
+except ImportError:
+    def gridToVTK(*args, **kwargs):
+        raise ImportError("Movie2Vtk requires use of pyevtk, install it with: "
+                          "pip install pyevtk")
+
 
 class Movie2Vtk(Movie):
     """
@@ -301,7 +296,7 @@ class Movie2Vtk(Movie):
         Z = rr*np.cos(ttheta)*np.ones_like(pphi)
 
         point_data = {}
-        point_data[name] = data[..., idx1:idx2]
+        point_data[name] = data[..., idx1:idx2+1]
 
         gridToVTK(fname, X, Y, Z, pointData=point_data)
         print('Store {}.vts'.format(fname))
