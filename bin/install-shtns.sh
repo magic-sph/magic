@@ -1,50 +1,26 @@
 #!/bin/bash
 
-ver="3.7"
+ver="" #"3.7" # If you want a specific version
 
 if test ! -d $HOME/local; then
     mkdir $HOME/local
 fi
 
-#wget https://bitbucket.org/nschaeff/shtns/downloads/shtns-$ver.tar.gz
-wget https://gricad-gitlab.univ-grenoble-alpes.fr/schaeffn/shtns/-/archive/v$ver/shtns-v$ver.tar.gz
-tar -xvf shtns-v$ver.tar.gz
-rm shtns-v$ver.tar.gz
-
-if [ -d "shtns-v$ver" ]
-then
-    mv shtns-v$ver shtns
-fi
+git clone https://gricad-gitlab.univ-grenoble-alpes.fr/schaeffn/shtns.git
 
 cd shtns
 
-shtns_version=`grep configure -e "PACKAGE_VERSION=" | sed -e "s/.*=//" -e "s/'//g"`
-shtns_major="$(cut -d'.' -f1 <<< "$shtns_version")"
-shtns_minor="$(cut -d'.' -f2 <<< "$shtns_version")"
-shtns_minor_sub="$(cut -d'.' -f3 <<< "$shtns_version")"
-
-if [ ${shtns_major} -lt 3 ] # Lower than 3 always "sed"
-then
-   sed -i '/magic_layout/{N;N;N;s/enable_many_core=yes/enable_many_core=no/;}' configure
-else
-   if [ ${shtns_major} -eq 3 ]
-   then
-     if [ ${shtns_minor} -lt 3 ] # Lower than 3.3
-     then
-        if [ ${shtns_minor} -eq 2 ] # 3.2....
-        then
-           if [ ${shtns_minor_sub} -lt 2 ]
-           then
-              sed -i '/magic_layout/{N;N;N;N;s/enable_many_core=yes/enable_many_core=no/;}' configure
-           fi
-         else # 3.1 or so
-           sed -i '/magic_layout/{N;N;N;s/enable_many_core=yes/enable_many_core=no/;}' configure 
-         fi
-     fi  
-   fi
+if [[ -n $ver ]]; then
+    git checkout v$ver
 fi
 
 opts="--prefix=$HOME/local"
+
+# Check if a specific compiler is set and select correct flags
+if [[ -n $CC ]]; then
+    opts="$opts --enable-kernel-compiler=$CC"
+fi
+
 if [[ -n $MKLROOT ]]
 then
    echo "MKL found, installing with MKL"
@@ -53,25 +29,27 @@ else
    echo "MKL not found, will try to install with FFTW"
 fi
 
-# Compile without OpenMP
-./configure $opts
-
-if [ `echo $CC` ]
-then
-    sed -i "s/shtcc=gcc/shtcc=${CC}/" Makefile
+is_intel=false
+if [[ -n $CC ]] && "$CC" --version 2>/dev/null | grep -qi 'intel'; then
+   is_intel=true
+   # configure puts -L$prefix/lib into CFLAGS, which icx flags as unused on -c compiles
+   export CFLAGS="$CFLAGS -Wno-unused-command-line-argument"
 fi
 
-make -j
-make install -j
+function build_and_install {
+   ./configure $opts || exit 1
+   if $is_intel; then
+      sed -i -e 's/ -complex-limited-range//g' -e 's/ -fcx-limited-range//g' Makefile
+      sed -i -e 's/fopenmp/qopenmp/g' Makefile
+   fi
+   make clean
+   make -j
+   make install -j
+}
+
+# Compile without OpenMP
+build_and_install
 
 # Compile with OpenMP
-./configure --enable-openmp $opts
-
-if [ `echo $CC` ]
-then
-    sed -i "s/shtcc=gcc/shtcc=${CC}/" Makefile
-fi
-
-make -j
-make install -j
-
+opts="$opts --enable-openmp"
+build_and_install
