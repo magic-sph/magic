@@ -6,7 +6,7 @@ module special
    !
 
    use precision_mod
-   use constants, only: zero, pi, half, ci
+   use constants, only: zero, pi, half, ci, two
    use useful, only: logWrite
    use truncation, only: l_axi
 
@@ -114,10 +114,11 @@ contains
 
       if ( maxval(abs(disp)) == 0.0_cp ) return
 
-      !-- Calculate peak total displacement over 2*pi orbital phase, to scale the components to h_tide
+      !-- Calculate peak total displacement over 2*pi orbital phase, to
+      !-- scale the components to h_tide
       peak=0.0_cp
       do k=0,n_samp-1
-         alpha=2.0_cp*pi*real(k,cp)/real(n_samp,cp)
+         alpha=two*pi*real(k,cp)/real(n_samp,cp)
          a=sum(disp(:)*cos(tide_n(:)*alpha), mask=tide_m(:) == 0)
          b=abs(sum(disp(:)*exp(-ci*tide_n(:)*alpha), mask=tide_m(:) == 2))
          peak=max(peak, abs(a), half*abs(a)+b)
@@ -128,7 +129,7 @@ contains
          do k=1,n_tide
             if ( disp(k) == 0.0_cp ) cycle
             write(message,'(''! Tide (2,'',i1,'','',i1,''): peak disp='',ES10.3, &
-            &     '', omega_tide='',ES10.3,'', peak u_r='',ES10.3)') tide_m(k), &
+            &     '', omega_tide='',ES10.3,'', peak u_r='',ES10.3)') tide_m(k),  &
             &     tide_n(k), abs(disp(k)), tide_omega(k), abs(disp(k)*tide_omega(k))
             call logWrite(message)
          end do
@@ -142,7 +143,7 @@ contains
       end where
 
    end subroutine get_tidal_components
-
+!------------------------------------------------------------------------------
    subroutine get_tide(time)
       !
       ! Tidal radial displacement of the outer boundary, disp_20 and disp_22, and
@@ -157,7 +158,6 @@ contains
       complex(cp) :: eiwt
       integer :: k
 
-
       tide_disp22 =zero
       tide_ddisp22=zero
 
@@ -167,9 +167,10 @@ contains
             tide_disp20 =tide_coeff(k)*cos(tide_omega(k)*time)
             tide_ddisp20=-tide_coeff(k)*tide_omega(k)*sin(tide_omega(k)*time)
          else
-            eiwt=cmplx(cos(tide_omega(k)*time), -sin(tide_omega(k)*time), cp)
-            tide_disp22 =tide_disp22 +tide_coeff(k)*eiwt
-            tide_ddisp22=tide_ddisp22-cmplx(0.0_cp, tide_omega(k), cp)*tide_coeff(k)*eiwt
+            eiwt=cmplx(cos(tide_omega(k)*time),-sin(tide_omega(k)*time), cp)
+            tide_disp22 =tide_disp22+tide_coeff(k)*eiwt
+            tide_ddisp22=tide_ddisp22-cmplx(0.0_cp,tide_omega(k),cp)* &
+            &            tide_coeff(k)*eiwt
          end if
       end do
 
