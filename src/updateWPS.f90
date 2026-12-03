@@ -974,7 +974,8 @@ contains
          if ( ktopv == 1 ) then  ! free slip !
             wpsMat(n_r_max+1,nR_out)=rscheme_oc%rnorm * (          &
             &                        rscheme_oc%d2rMat(1,nR_out) - &
-            &    (two*or1(1)+beta(1))*rscheme_oc%drMat(1,nR_out) )
+            &    (two*or1(1)+beta(1))*rscheme_oc%drMat(1,nR_out) + &
+            &               dLh*or2(1)*rscheme_oc%rMat(1,nR_out) )
          else                    ! no slip, note exception for l=1,m=0
             wpsMat(n_r_max+1,nR_out)=rscheme_oc%rnorm*rscheme_oc%drMat(1,nR_out)
          end if
@@ -994,7 +995,9 @@ contains
                wpsMat(2*n_r_max,nR_out)=rscheme_oc%rnorm * (               &
                &                       rscheme_oc%d2rMat(n_r_max,nR_out) - &
                &                      (two*or1(n_r_max)+beta(n_r_max))*    &
-               &                        rscheme_oc%drMat(n_r_max,nR_out) )
+               &                        rscheme_oc%drMat(n_r_max,nR_out) + &
+               &         dLh*or2(n_r_max)*rscheme_oc%rMat(n_r_max,nR_out) )
+
             else                 ! no slip, note exception for l=1,m=0
                wpsMat(2*n_r_max,nR_out)=rscheme_oc%rnorm* &
                &                        rscheme_oc%drMat(n_r_max,nR_out)
