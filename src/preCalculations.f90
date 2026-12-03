@@ -46,8 +46,7 @@ module preCalculations
    use special, only: l_curr, fac_loop, loopRadRatio, amp_curr, Le, n_imp, &
        &              l_imp, ellipticity_cmb, ellip_fac_cmb,               &
        &              ellipticity_icb, ellip_fac_icb,                      &
-       &              tide_fac20, tide_fac22p, tide_fac22n,                &
-       &              amp_tide
+       &              tide_coeff, h_tide, get_tidal_components
    use time_schemes, only: type_tscheme
 
    implicit none
@@ -77,7 +76,6 @@ contains
       character(len=76) :: fileName
       character(len=80) :: message
       real(cp) :: mom(n_r_max)
-      real(cp) :: y20_norm, y22_norm
 
       !-- Determine scales depending on n_tScale,n_lScale :
       if ( n_tScale == 0 ) then
@@ -785,17 +783,10 @@ contains
          ellip_fac_icb=0.0_cp
       end if
 
-      if ( amp_tide /= 0.0_cp ) then
-         ! 6 factor = l*(l+1) for l=2
-         y20_norm = 0.5_cp  * sqrt(5.0_cp/pi) * 6.0_cp / r_cmb**2
-         y22_norm = 0.25_cp * sqrt(7.5_cp/pi) * 6.0_cp / r_cmb**2
-         tide_fac22n = 0.5_cp * amp_tide / y22_norm ! Needs a half factor, (2,2,3) mode
-         tide_fac22p = tide_fac22n / 7.0_cp  ! (2,2,1) mode of Ogilvie 2014
-         tide_fac20  = 4.0_cp/7.0_cp * amp_tide / y20_norm ! (2,0,1) mode of Ogilvie 2014
-      else
-         tide_fac20  = 0.0_cp
-         tide_fac22p = 0.0_cp
-         tide_fac22n = 0.0_cp
+      !-- Tidal components (l=2,m,n) selected in tide_comp
+      call get_tidal_components(oek)
+      if ( h_tide /= 0.0_cp .and. all(tide_coeff(:) == 0.0_cp) ) then
+         call abortRun('! h_tide /= 0 but no time-dependent tidal component is selected!')
       end if
 
    end subroutine preCalc

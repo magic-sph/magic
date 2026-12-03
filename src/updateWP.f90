@@ -14,10 +14,8 @@ module updateWP_mod
        &                       rscheme_oc, ddLvisc, ddbeta, orho1, r_cmb
    use physical_parameters, only: kbotv, ktopv, ra, BuoFac, ChemFac,   &
        &                          ViscHeatFac, ThExpNb, ktopp
-   use special, only:  ellipticity_cmb, ellipticity_icb,               &
-       &               ellip_fac_cmb, ellip_fac_icb,                   &
-       &               tide_fac20, tide_fac22p, tide_fac22n,           &
-       &               omega_tide, l_vr_cmb, l_vr_icb, l2_h2_ratio
+   use special, only: ellip_fac_cmb, ellip_fac_icb, tide_ddisp20, tide_ddisp22, &
+       &              l_vr_cmb, l_vr_icb, l2_h2_ratio
    use num_param, only: dct_counter, solve_counter
    use init_fields, only: omegaOsz_ma1, tShift_ma1, omegaOsz_ic1, tShift_ic1
    use blocking, only: lo_sub_map, lo_map, llm, ulm, st_map
@@ -59,14 +57,18 @@ module updateWP_mod
    type(type_tri_par), public :: ellMat_FD, p0Mat_FD
    complex(cp), public, allocatable :: w_ghost(:,:), p0_ghost(:)
    real(cp), allocatable :: wbc2_fac_cmb(:), wbc2_fac_icb(:) ! Ghost r.h.s. factors (FD, before LU)
-   complex(cp), allocatable :: wbc_cmb(:), wbc_icb(:)   ! W at the boundaries (standard lm order)
-   complex(cp), allocatable :: wbc2_cmb(:), wbc2_icb(:) ! r.h.s. of the second b.c. on W
+
+   !-- Boundary values due to the prescribed motion of the boundaries: only the
+   !-- (l=2,m=0) and (l=2,m=2) modes are forced
+   complex(cp), public :: wbc20=zero, wbc22=zero     ! W at the CMB
+   complex(cp), public :: wbc2_20=zero, wbc2_22=zero ! r.h.s. of the second b.c. on W at the CMB
+   complex(cp), public :: wbc22_icb=zero             ! W at the ICB (ellipticity)
    integer :: maxThreads, size_rhs1
 
    public :: initialize_updateWP, finalize_updateWP, updateWP, assemble_pol,       &
    &         finish_exp_pol, get_pol_rhs_imp, finish_exp_pol_Rdist, fill_ghosts_W, &
    &         prepareW_FD, updateW_FD, get_pol_rhs_imp_ghost, assemble_pol_Rloc,    &
-   &         update_boundary_flow
+   &         update_wbc, get_bc2_coeffs
 
 contains
 
@@ -84,12 +86,6 @@ contains
       integer, pointer :: nLMBs2(:)
       integer :: ll, n_bands
 
-      allocate( wbc_cmb(lm_max), wbc_icb(lm_max), wbc2_cmb(lm_max), wbc2_icb(lm_max) )
-      bytes_allocated=bytes_allocated+4*lm_max*SIZEOF_DEF_COMPLEX
-      wbc_cmb(:) =zero
-      wbc_icb(:) =zero
-      wbc2_cmb(:)=zero
-      wbc2_icb(:)=zero
 
       if ( .not. l_parallel_solve ) then
          nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
@@ -263,7 +259,7 @@ contains
          if ( tscheme%l_assembly .and. l_double_curl ) call ellMat_FD%finalize()
       end if
       if ( tscheme%l_assembly .and. l_double_curl ) deallocate(l_ellMat)
-      deallocate( lWPmat, wbc_cmb, wbc_icb, wbc2_cmb, wbc2_icb )
+      deallocate( lWPmat )
 
    end subroutine finalize_updateWP
 !-----------------------------------------------------------------------------
@@ -291,8 +287,8 @@ contains
       complex(cp),       intent(out) :: dp(llm:ulm,n_r_max)
 
       !-- Local variables:
-      integer :: lms        ! position of (l,m) in the standard order
       integer :: l1,m1      ! degree and order
+      complex(cp) :: wcmb, w2cmb, wicb ! Boundary values of W for (l1,m1)
       integer :: lm1,lm     ! position of (l,m) in array
       integer :: nLMB2
       integer :: nR         ! counts radial grid points
@@ -414,7 +410,7 @@ contains
                !$omp task if (nChunks>1) default(shared) &
                !$omp firstprivate(iChunk) &
                !$omp private(lmB0,lm,lm1,m1,nR,n_r_out) &
-               !$omp private(threadid,lms)
+               !$omp private(threadid,wcmb,w2cmb,wicb)
 
 #ifdef WITHOMP
                threadid = omp_get_thread_num()
@@ -425,18 +421,27 @@ contains
                do lm=lmB0+1,min(iChunk*chunksize,sizeLMB2(nLMB2,nLMB))
                   lm1=lm22lm(lm,nLMB2,nLMB)
                   m1 =lm22m(lm,nLMB2,nLMB)
-
-                  lms=st_map%lm2(l1,m1)
-                  rhs1(1,2*lm-1,threadid)      = real(wbc_cmb(lms))
-                  rhs1(1,2*lm,threadid)        =aimag(wbc_cmb(lms))
-                  rhs1(n_r_max,2*lm-1,threadid)= real(wbc_icb(lms))
-                  rhs1(n_r_max,2*lm,threadid)  =aimag(wbc_icb(lms))
+                  wcmb=zero
+                  w2cmb=zero
+                  wicb=zero
+                  if ( l1 == 2 .and. m1 == 0 ) then
+                     wcmb=wbc20
+                     w2cmb=wbc2_20
+                  else if ( l1 == 2 .and. m1 == 2 ) then
+                     wcmb=wbc22
+                     w2cmb=wbc2_22
+                     wicb=wbc22_icb
+                  end if
+                  rhs1(1,2*lm-1,threadid)      = real(wcmb)
+                  rhs1(1,2*lm,threadid)        =aimag(wcmb)
+                  rhs1(n_r_max,2*lm-1,threadid)= real(wicb)
+                  rhs1(n_r_max,2*lm,threadid)  =aimag(wicb)
 
                   if ( l_double_curl ) then
-                     rhs1(2,2*lm-1,threadid)        = real(wbc2_cmb(lms))
-                     rhs1(2,2*lm,threadid)          =aimag(wbc2_cmb(lms))
-                     rhs1(n_r_max-1,2*lm-1,threadid)= real(wbc2_icb(lms))
-                     rhs1(n_r_max-1,2*lm,threadid)  =aimag(wbc2_icb(lms))
+                     rhs1(2,2*lm-1,threadid)        = real(w2cmb)
+                     rhs1(2,2*lm,threadid)          =aimag(w2cmb)
+                     rhs1(n_r_max-1,2*lm-1,threadid)=0.0_cp
+                     rhs1(n_r_max-1,2*lm,threadid)  =0.0_cp
 
                      do nR=3,n_r_max-2
                         rhs1(nR,2*lm-1,threadid)= real(work_LMloc(lm1,nR))
@@ -465,10 +470,10 @@ contains
                         end do
                      end if
                   else
-                     rhs1(n_r_max+1,2*lm-1,threadid)= real(wbc2_cmb(lms))
-                     rhs1(n_r_max+1,2*lm,threadid)  =aimag(wbc2_cmb(lms))
-                     rhs1(2*n_r_max,2*lm-1,threadid)= real(wbc2_icb(lms))
-                     rhs1(2*n_r_max,2*lm,threadid)  =aimag(wbc2_icb(lms))
+                     rhs1(n_r_max+1,2*lm-1,threadid)= real(w2cmb)
+                     rhs1(n_r_max+1,2*lm,threadid)  =aimag(w2cmb)
+                     rhs1(2*n_r_max,2*lm-1,threadid)=0.0_cp
+                     rhs1(2*n_r_max,2*lm,threadid)  =0.0_cp
                      do nR=2,n_r_max-1
                         rhs1(nR,2*lm-1,threadid)        = real(work_LMloc(lm1,nR))
                         rhs1(nR,2*lm,threadid)          =aimag(work_LMloc(lm1,nR))
@@ -651,7 +656,9 @@ contains
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
             if ( l == 0 ) cycle
-            w_ghost(lm,nR)  =wbc_cmb(lm) ! Non-penetration condition
+            w_ghost(lm,nR)  =zero ! Non-penetration condition
+            if ( l == 2 .and. st_map%lm2m(lm) == 0 ) w_ghost(lm,nR)=wbc20
+            if ( l == 2 .and. st_map%lm2m(lm) == 2 ) w_ghost(lm,nR)=wbc22
             w_ghost(lm,nR-1)=zero ! Ghost zones set to zero
             w_ghost(lm,nR-2)=zero
          end do
@@ -662,7 +669,8 @@ contains
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
             if ( l == 0 ) cycle
-            w_ghost(lm,nR)  =wbc_icb(lm) ! Non-penetration condition
+            w_ghost(lm,nR)  =zero ! Non-penetration condition
+            if ( l == 2 .and. st_map%lm2m(lm) == 2 ) w_ghost(lm,nR)=wbc22_icb
             w_ghost(lm,nR+1)=zero ! Ghost zones set to zero
             w_ghost(lm,nR+2)=zero
          end do
@@ -672,13 +680,10 @@ contains
       if ( nRstart <= 2 .and. nRstop >= 2 ) then
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
-            w_ghost(lm,2)=w_ghost(lm,2)+wbc2_fac_cmb(l)*wbc2_cmb(lm)
-         end do
-      end if
-      if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
-         do lm=lm_start,lm_stop
-            l=st_map%lm2l(lm)
-            w_ghost(lm,n_r_max-1)=w_ghost(lm,n_r_max-1)+wbc2_fac_icb(l)*wbc2_icb(lm)
+            if ( l == 2 ) then
+               if ( st_map%lm2m(lm) == 0 ) w_ghost(lm,2)=w_ghost(lm,2)+wbc2_fac_cmb(l)*wbc2_20
+               if ( st_map%lm2m(lm) == 2 ) w_ghost(lm,2)=w_ghost(lm,2)+wbc2_fac_cmb(l)*wbc2_22
+            end if
          end do
       end if
       !$omp end parallel
@@ -717,8 +722,9 @@ contains
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
             call get_ghost_coeffs(n_r_cmb, l, c_in, c_bc, c_rhs)
-            wg(lm,nRstart-1)=c_in*wg(lm,nRstart+1)+c_bc*wg(lm,nRstart)+ &
-            &                c_rhs*wbc2_cmb(lm)
+            wg(lm,nRstart-1)=c_in*wg(lm,nRstart+1)+c_bc*wg(lm,nRstart)
+            if ( l == 2 .and. st_map%lm2m(lm) == 0 ) wg(lm,nRstart-1)=wg(lm,nRstart-1)+c_rhs*wbc2_20
+            if ( l == 2 .and. st_map%lm2m(lm) == 2 ) wg(lm,nRstart-1)=wg(lm,nRstart-1)+c_rhs*wbc2_22
             wg(lm,nRstart-2)=zero
          end do
       end if
@@ -728,8 +734,7 @@ contains
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
             call get_ghost_coeffs(n_r_icb, l, c_in, c_bc, c_rhs)
-            wg(lm,nRstop+1)=c_in*wg(lm,nRstop-1)+c_bc*wg(lm,nRstop)+ &
-            &               c_rhs*wbc2_icb(lm)
+            wg(lm,nRstop+1)=c_in*wg(lm,nRstop-1)+c_bc*wg(lm,nRstop)
             wg(lm,nRstop+2)=zero
          end do
       end if
@@ -818,8 +823,8 @@ contains
       complex(cp), intent(out) :: w(llm:ulm,n_r_max)
 
       !-- Local variables:
-      integer :: lms        ! position of (l,m) in the standard order
       integer :: l1,m1      ! degree and order
+      complex(cp) :: wcmb, w2cmb, wicb ! Boundary values of W for (l1,m1)
       integer :: lm1,lm     ! position of (l,m) in array
       integer :: nLMB2
       integer :: nR         ! counts radial grid points
@@ -872,7 +877,7 @@ contains
                !$omp task if (nChunks>1) default(shared) &
                !$omp firstprivate(iChunk) &
                !$omp private(lmB0,lm,lm1,m1,nR,n_r_out) &
-               !$omp private(threadid,lms)
+               !$omp private(threadid,wcmb,w2cmb,wicb)
 
 #ifdef WITHOMP
                threadid = omp_get_thread_num()
@@ -882,15 +887,26 @@ contains
                lmB0=(iChunk-1)*chunksize
                do lm=lmB0+1,min(iChunk*chunksize,sizeLMB2(nLMB2,nLMB))
                   lm1=lm22lm(lm,nLMB2,nLMB)
-                  lms=st_map%lm2(l1,lm22m(lm,nLMB2,nLMB))
-                  rhs0(1,2*lm-1,threadid)        = real(wbc_cmb(lms))
-                  rhs0(1,2*lm,threadid)          =aimag(wbc_cmb(lms))
-                  rhs0(2,2*lm-1,threadid)        = real(wbc2_cmb(lms))
-                  rhs0(2,2*lm,threadid)          =aimag(wbc2_cmb(lms))
-                  rhs0(n_r_max-1,2*lm-1,threadid)= real(wbc2_icb(lms))
-                  rhs0(n_r_max-1,2*lm,threadid)  =aimag(wbc2_icb(lms))
-                  rhs0(n_r_max,2*lm-1,threadid)  = real(wbc_icb(lms))
-                  rhs0(n_r_max,2*lm,threadid)    =aimag(wbc_icb(lms))
+                  m1 =lm22m(lm,nLMB2,nLMB)
+                  wcmb=zero
+                  w2cmb=zero
+                  wicb=zero
+                  if ( l1 == 2 .and. m1 == 0 ) then
+                     wcmb=wbc20
+                     w2cmb=wbc2_20
+                  else if ( l1 == 2 .and. m1 == 2 ) then
+                     wcmb=wbc22
+                     w2cmb=wbc2_22
+                     wicb=wbc22_icb
+                  end if
+                  rhs0(1,2*lm-1,threadid)        = real(wcmb)
+                  rhs0(1,2*lm,threadid)          =aimag(wcmb)
+                  rhs0(2,2*lm-1,threadid)        = real(w2cmb)
+                  rhs0(2,2*lm,threadid)          =aimag(w2cmb)
+                  rhs0(n_r_max-1,2*lm-1,threadid)=0.0_cp
+                  rhs0(n_r_max-1,2*lm,threadid)  =0.0_cp
+                  rhs0(n_r_max,2*lm-1,threadid)  = real(wicb)
+                  rhs0(n_r_max,2*lm,threadid)    =aimag(wicb)
                   do nR=3,n_r_max-2
                      rhs0(nR,2*lm-1,threadid)= real(work(lm1,nR))
                      rhs0(nR,2*lm,threadid)  =aimag(work(lm1,nR))
@@ -1459,8 +1475,8 @@ contains
       !-- Local variables
       complex(cp) :: Dif, Buo
       real(cp) :: a2_cmb, a1_cmb, a0_cmb, a2_icb, a1_icb, a0_icb
-      integer :: lms
       integer :: n_r_top, n_r_bot, l1, m1, lmStart_00
+      complex(cp) :: wcmb, w2cmb, wicb ! Boundary values of W for (l1,m1)
       integer :: n_r, lm, start_lm, stop_lm
       integer, pointer :: lm2l(:), lm2m(:)
       real(cp) :: dL
@@ -1603,7 +1619,7 @@ contains
       else
 
          !$omp parallel default(shared)  private(start_lm,stop_lm,n_r,lm,l1,dL,m1,Dif,Buo) &
-         !$omp private(lms,a2_cmb,a1_cmb,a0_cmb,a2_icb,a1_icb,a0_icb)
+         !$omp private(a2_cmb,a1_cmb,a0_cmb,a2_icb,a1_icb,a0_icb,wcmb,w2cmb,wicb)
          start_lm=lmStart_00; stop_lm=ulm
          call get_openmp_blocks(start_lm,stop_lm)
          !$omp barrier
@@ -1627,14 +1643,24 @@ contains
          !-- Boundary conditions: W and a2*ddW+a1*dW+a0*W at both boundaries
          do lm=start_lm,stop_lm
             l1 =lm2l(lm)
-            lms=st_map%lm2(l1,lm2m(lm))
-            w(lm,1)      =wbc_cmb(lms)
-            w(lm,n_r_max)=wbc_icb(lms)
+            m1 =lm2m(lm)
+            wcmb=zero
+            w2cmb=zero
+            wicb=zero
+            if ( l1 == 2 .and. m1 == 0 ) then
+               wcmb=wbc20
+               w2cmb=wbc2_20
+            else if ( l1 == 2 .and. m1 == 2 ) then
+               wcmb=wbc22
+               w2cmb=wbc2_22
+               wicb=wbc22_icb
+            end if
+            w(lm,1)      =wcmb
+            w(lm,n_r_max)=wicb
             call get_bc2_coeffs(n_r_cmb, l1, a2_cmb, a1_cmb, a0_cmb)
             call get_bc2_coeffs(n_r_icb, l1, a2_icb, a1_icb, a0_icb)
-            call rscheme_oc%robin_bc(a2_cmb, a1_cmb, wbc2_cmb(lms)-a0_cmb*w(lm,1),     &
-                 &                   a2_icb, a1_icb, wbc2_icb(lms)-a0_icb*w(lm,n_r_max), &
-                 &                   dw(lm,:))
+            call rscheme_oc%robin_bc(a2_cmb, a1_cmb, w2cmb-a0_cmb*w(lm,1), &
+                 &                   a2_icb, a1_icb, -a0_icb*w(lm,n_r_max), dw(lm,:))
          end do
 
          !$omp single
@@ -1773,12 +1799,15 @@ contains
       !-- Non-penetration boundary condition
       if ( nRstart==n_r_cmb ) then
          do lm=start_lm,stop_lm
-            work_Rloc(lm,n_r_cmb)=wbc_cmb(lm)
+            work_Rloc(lm,n_r_cmb)=zero
+            if ( st_map%lm2l(lm) == 2 .and. st_map%lm2m(lm) == 0 ) work_Rloc(lm,n_r_cmb)=wbc20
+            if ( st_map%lm2l(lm) == 2 .and. st_map%lm2m(lm) == 2 ) work_Rloc(lm,n_r_cmb)=wbc22
          end do
       end if
       if ( nRstop==n_r_icb ) then
          do lm=start_lm,stop_lm
-            work_Rloc(lm,n_r_icb)=wbc_icb(lm)
+            work_Rloc(lm,n_r_icb)=zero
+            if ( st_map%lm2l(lm) == 2 .and. st_map%lm2m(lm) == 2 ) work_Rloc(lm,n_r_icb)=wbc22_icb
          end do
       end if
 
@@ -2512,50 +2541,38 @@ contains
 
    end subroutine get_p0Mat_Rdist
 !-----------------------------------------------------------------------------
-   subroutine update_boundary_flow(time)
+   subroutine update_wbc(time)
       !
       ! Prescribed motion of the boundaries (ellipticity, tides) at a given
-      ! time: W and the r.h.s. of the second b.c. on W (see get_bc2_coeffs).
-      ! It is called once per stage, before the boundary values are used.
+      ! time: W and the r.h.s. of the second b.c. on W.
+      ! It is called once per stage.
       !
 
       !-- Input variable:
       real(cp), intent(in) :: time
 
-      !-- Local variables:
-      complex(cp) :: wtide, eiwt
-      integer :: lm20, lm22
+      !-- Local variable:
+      complex(cp) :: wtide
 
-      wbc_cmb(:) =zero
-      wbc_icb(:) =zero
-      wbc2_cmb(:)=zero
-      wbc2_icb(:)=zero
-      if ( l_max < 2 ) return
-      lm20=st_map%lm2(2,0)
-      lm22=st_map%lm2(2,2)
-
+      !-- Only the (l=2,m=0) and (l=2,m=2) modes are forced
       if ( l_vr_cmb ) then
-         eiwt=cmplx(cos(omega_tide*time), sin(omega_tide*time), cp)
-         if ( lm20 > 0 ) then
-            wtide=tide_fac20*real(eiwt)
-            wbc_cmb(lm20)=wtide
-            if ( ktopv /= 1 ) wbc2_cmb(lm20)=6.0_cp*l2_h2_ratio/r_cmb*wtide
-         end if
-         if ( lm22 > 0 ) then
-            wtide=tide_fac22p*eiwt+tide_fac22n*conjg(eiwt)
-            wbc_cmb(lm22)=wtide+ellip_fac_cmb*                          &
-            &             cmplx(cos(omegaOsz_ma1*(time+tShift_ma1)),    &
-            &                   sin(omegaOsz_ma1*(time+tShift_ma1)), cp)
-            if ( ktopv /= 1 ) wbc2_cmb(lm22)=6.0_cp*l2_h2_ratio/r_cmb*wtide
-         end if
+         !-- W = r_cmb^2/l(l+1) d/dt(tidal displacement)
+         wtide=r_cmb**2/6.0_cp*tide_ddisp20
+         wbc20=wtide
+         if ( ktopv /= 1 ) wbc2_20=6.0_cp*l2_h2_ratio/r_cmb*wtide
+         wtide=r_cmb**2/6.0_cp*tide_ddisp22
+         wbc22=wtide+ellip_fac_cmb*                                  &
+         &          cmplx(cos(omegaOsz_ma1*(time+tShift_ma1)),       &
+         &                sin(omegaOsz_ma1*(time+tShift_ma1)), cp)
+         if ( ktopv /= 1 ) wbc2_22=6.0_cp*l2_h2_ratio/r_cmb*wtide
       end if
 
-      if ( l_vr_icb .and. lm22 > 0 ) then
-         wbc_icb(lm22)=ellip_fac_icb*cmplx(cos(omegaOsz_ic1*(time+tShift_ic1)), &
-         &                                 sin(omegaOsz_ic1*(time+tShift_ic1)), cp)
+      if ( l_vr_icb ) then
+         wbc22_icb=ellip_fac_icb*cmplx(cos(omegaOsz_ic1*(time+tShift_ic1)), &
+         &                             sin(omegaOsz_ic1*(time+tShift_ic1)), cp)
       end if
 
-   end subroutine update_boundary_flow
+   end subroutine update_wbc
 !-----------------------------------------------------------------------------
    subroutine get_bc2_coeffs(nR, l, a2, a1, a0)
       !

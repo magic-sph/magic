@@ -224,7 +224,7 @@ contains
 
       if ( l_heat .and. .not. l_single_matrix .and. l_update_s ) then
          PERFON('up_S')
-         call updateS( time, s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme )
+         call updateS( s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme )
          PERFOFF
       end if
 
@@ -248,7 +248,7 @@ contains
                     &         MPI_COMM_WORLD,ierr)
             end if
 #endif
-            call updateWPS( time, w_LMloc, dw_LMloc, ddw_LMloc, z10, dwdt, &
+            call updateWPS( w_LMloc, dw_LMloc, ddw_LMloc, z10, dwdt,       &
                  &          p_LMloc, dp_LMloc, dpdt, s_LMloc, ds_LMloc,    &
                  &          dsdt, tscheme, lRmsNext )
          else
@@ -324,7 +324,7 @@ contains
       end if
 
       !-- Mainly assemble the r.h.s. and rebuild the matrices if required
-      if ( l_heat .and. l_update_s ) call prepareS_FD(tscheme, dsdt, phi_Rloc, time)
+      if ( l_heat .and. l_update_s ) call prepareS_FD(tscheme, dsdt, phi_Rloc)
       if ( l_chemical_conv .and. l_update_xi ) call prepareXi_FD(tscheme, dxidt)
       if ( l_conv .and. l_update_v ) then
          call prepareZ_FD(time, tscheme, dzdt, omega_ma, omega_ic, domega_ma_dt, &
@@ -357,7 +357,7 @@ contains
 
       !-- Finally build the radial derivatives and the arrays for next iteration
       if ( l_heat .and. l_update_s ) then
-         call updateS_FD(time, s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
+         call updateS_FD(s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
       end if
       if ( l_chemical_conv .and. l_update_xi ) then
          call updateXi_FD(xi_Rloc, dxidt, tscheme)
@@ -547,7 +547,7 @@ contains
               &               dsdt, dwdt, dpdt, tscheme,lRmsNext)
       else
          if ( l_heat .and. l_update_s) then
-            call assemble_entropy(time, s_LMloc, ds_LMloc, dsdt, phi_LMloc, &
+            call assemble_entropy(s_LMloc, ds_LMloc, dsdt, phi_LMloc, &
                  &                tscheme)
          end if
          if ( l_update_v ) then
@@ -600,7 +600,7 @@ contains
          call assemble_comp_Rloc(xi_Rloc, dxidt, tscheme)
       end if
       if ( l_heat .and. l_update_s ) then
-         call assemble_entropy_Rloc(time, s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
+         call assemble_entropy_Rloc(s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
       end if
 
       if ( l_update_v ) then

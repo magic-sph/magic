@@ -134,8 +134,8 @@ contains
       &    omega_ma1,omegaOsz_ma1,tShift_ma1,             &
       &    omega_ma2,omegaOsz_ma2,tShift_ma2,             &
       &    amp_mode_ma,omega_mode_ma,m_mode_ma,           &
-      &    mode_symm_ma,ellipticity_cmb, amp_tide,        &
-      &    omega_tide, l2_h2_ratio
+      &    mode_symm_ma,ellipticity_cmb, l2_h2_ratio,     &
+      &    h_tide, ecc_tide, omega_orb, tide_comp
 
       namelist/inner_core/sigma_ratio,nRotIc,rho_ratio_ic, &
       &    omega_ic1,omegaOsz_ic1,tShift_ic1,              &
@@ -742,12 +742,30 @@ contains
       l_AM=l_AM .or. l_correct_AMe .or. l_correct_AMz
       l_AM=l_AM .or. l_power
 
+      !-- Tidal components are given by their (l,m,n) codes.
+      ! -1 needed because fortran only overwrites the first elements supplied by user
+      if ( all(tide_comp(:) == -1) ) then
+         tide_comp(:)=[201, 221, 222, 223]
+      else
+         where ( tide_comp(:) == -1 ) tide_comp(:)=0
+      end if
+      do n=1,n_tide
+         select case (tide_comp(n))
+            case (0, 201, 221, 222, 223)
+            case default
+               call abortRun('! Unknown tidal component in tide_comp: valid codes are 201, 221, 222, 223')
+         end select
+      end do
+
       ! Radial flow BCs?
-      l_vr_cmb=ellipticity_cmb /= 0.0_cp .or. amp_tide /= 0.0_cp
+      l_vr_cmb=ellipticity_cmb /= 0.0_cp .or. h_tide /= 0.0_cp
       l_vr_icb=ellipticity_icb /= 0.0_cp .and. (.not. l_full_sphere)
 
-      if ( (l_vr_cmb .and. ktops /= 1) .or. (l_vr_icb .and. kbots /= 1) ) then
-         call abortRun('! Radial flow boundary conditions not yet implemented for ktops /=1 and kbots /= 1')
+      !-- The tidal displacement of the outer boundary is corrected for in the
+      !-- entropy b.c., the motion due to the ellipticity is not, hence a fixed
+      !-- value is needed.
+      if ( (ellipticity_cmb /= 0.0_cp .and. ktops /= 1) .or. (l_vr_icb .and. kbots /= 1) ) then
+         call abortRun('! Ellipticity of the boundaries not yet implemented for ktops /=1 and kbots /= 1')
       end if
 
       if ( l2_h2_ratio /= 0.0_cp .and. ktopv == 1 ) then
@@ -1261,8 +1279,10 @@ contains
       write(n_out,'(''  m_mode_ma       ='',i4,'','')')  m_mode_ma
       write(n_out,'(''  mode_symm_ma    ='',i4,'','')')  mode_symm_ma
       write(n_out,'(''  ellipticity_cmb ='',ES14.6,'','')') ellipticity_cmb
-      write(n_out,'(''  amp_tide        ='',ES14.6,'','')') amp_tide
-      write(n_out,'(''  omega_tide      ='',ES14.6,'','')') omega_tide
+      write(n_out,'(''  h_tide          ='',ES14.6,'','')') h_tide
+      write(n_out,'(''  ecc_tide        ='',ES14.6,'','')') ecc_tide
+      write(n_out,'(''  omega_orb       ='',ES14.6,'','')') omega_orb
+      write(n_out,'(''  tide_comp       ='',4(i4,'',''))') tide_comp
       write(n_out,'(''  l2_h2_ratio     ='',ES14.6,'','')') l2_h2_ratio
       write(n_out,*) "/"
 
@@ -1395,8 +1415,11 @@ contains
       radratio    =0.35_cp
       dilution_fac=0.0_cp    ! centrifugal acceleration
       ampForce    =0.0_cp    ! External body force amplitude
-      amp_tide    =0.0_cp    ! Amplitude of tide
-      omega_tide  =0.0_cp    ! Frequency of tide
+      h_tide      =0.0_cp    ! Peak total tidal wall displacement
+      ecc_tide    =0.0_cp    ! Orbital eccentricity (determines relative amplitudes of the components)
+      omega_orb   =0.0_cp    ! Orbital mean motion
+      tide_comp(:)=-1        ! Tidal components (l,m,n) to include: all if not given;
+                             ! static ones (omega_hat=0) are dropped
       l2_h2_ratio =0.0_cp    ! Ratio of Love numbers l2/h2: lateral motion of outer boundary
 
       !-- Phase field

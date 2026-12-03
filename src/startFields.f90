@@ -13,12 +13,12 @@ module start_fields
    use radial_functions, only: rscheme_oc, r, or1, alpha0, dLtemp0,      &
        &                       dLalpha0, beta, orho1, temp0, rho0, r_cmb,&
        &                       otemp1, ogrun, dentropy0, dxicond, r_icb, &
-       &                       xicond, scond
+       &                       xicond, scond, dscond_cmb
    use physical_parameters, only: interior_model, epsS, impS, n_r_LCR,   &
        &                          ktopv, kbotv, LFfac, imagcon, ThExpNb, &
-       &                          ViscHeatFac, impXi
+       &                          ViscHeatFac, impXi, ktops
    use num_param, only: dtMax, alpha
-   use special, only: lGrenoble, ampForce, l_vr_cmb, l_vr_icb
+   use special, only: lGrenoble, ampForce, l_vr_cmb, l_vr_icb, h_tide, get_tide
    use output_data, only: log_file, n_log_file
    use blocking, only: lo_map, llm, ulm, ulmMag, llmMag
    use logic, only: l_conv, l_mag, l_cond_ic, l_heat, l_SRMA, l_SRIC,    &
@@ -43,7 +43,7 @@ module start_fields
 #endif
    use updateWPS_mod, only: get_single_rhs_imp
    use updateWP_mod, only: get_pol_rhs_imp, get_pol_rhs_imp_ghost, w_ghost, &
-       &                   fill_ghosts_W, p0_ghost, update_boundary_flow
+       &                   fill_ghosts_W, p0_ghost, update_wbc
    use updateS_mod, only: get_entropy_rhs_imp, get_entropy_rhs_imp_ghost, s_ghost, &
        &                  fill_ghosts_S
    use updateXI_mod, only: get_comp_rhs_imp, get_comp_rhs_imp_ghost, xi_ghost, &
@@ -180,6 +180,23 @@ contains
 
          scond(:)=s0(:)*osq4pi
          if ( l_onset .and. ( .not. l_non_adia ) ) dentropy0(:) = ds0(:)*osq4pi
+
+         !-- Needed for tidal correction, dr or ddr of cond profile
+         if ( h_tide /= 0.0_cp ) then
+            select case ( ktops )
+               case (1) ! Fixed entropy
+                  call get_dr(scond,ds0,n_r_max,rscheme_oc)
+               case (2) ! Fixed entropy flux
+                  call get_dr(scond,s0,n_r_max,rscheme_oc)
+                  call get_dr(s0,ds0,n_r_max,rscheme_oc)
+               case (3) ! Fixed temperature
+                  call get_dr(temp0*scond,ds0,n_r_max,rscheme_oc)
+               case (4) ! Fixed temperature flux
+                  call get_dr(temp0*scond,s0,n_r_max,rscheme_oc)
+                  call get_dr(s0,ds0,n_r_max,rscheme_oc)
+            end select
+            dscond_cmb=ds0(n_r_cmb)
+         end if
 
          if ( rank == 0 ) close(filehandle)
 
@@ -347,8 +364,9 @@ contains
          end if
       end if
 
-      !----- Boundary motion and Poincare force at the starting time
-      if ( l_vr_cmb .or. l_vr_icb ) call update_boundary_flow(time)
+      !----- Boundary values at the starting time
+      if ( abs(h_tide) > 0.0_cp ) call get_tide(time)
+      if ( l_vr_cmb .or. l_vr_icb ) call update_wbc(time)
 
       !----- Assemble initial implicit terms
       if ( l_chemical_conv ) then
