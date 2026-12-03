@@ -13,7 +13,7 @@ module updateS_mod
    use radial_functions, only: orho1, or1, or2, beta, dentropy0, rscheme_oc,  &
        &                       kappa, dLkappa, dLtemp0, temp0, r, l_R, dscond_cmb
    use physical_parameters, only: opr, kbots, ktops, stef
-   use special, only: tide_disp20, tide_disp22
+   use special, only: tide_disp20, tide_disp22, l_vr_cmb
    use num_param, only: dct_counter, solve_counter
    use init_fields, only: tops, bots
    use blocking, only: lo_map, lo_sub_map, llm, ulm, st_map
@@ -171,7 +171,6 @@ contains
       !-- Local variables:
       integer :: l1,m1          ! degree and order
       integer :: lm1,lm         ! position of (l,m) in array
-      complex(cp) :: sbc_cmb    ! Top boundary value of (l1,m1)
       integer :: nLMB2,nLMB
       integer :: nR             ! counts radial grid points
       integer :: n_r_out        ! counts cheb modes
@@ -240,7 +239,7 @@ contains
             !$omp task default(shared) &
             !$omp firstprivate(iChunk) &
             !$omp private(lmB0,lm,lm1,m1,nR,n_r_out) &
-            !$omp private(sbc_cmb,threadid)
+            !$omp private(threadid)
 #ifdef WITHOMP
             threadid = omp_get_thread_num()
 #else
@@ -252,13 +251,24 @@ contains
                lm1=lm22lm(lm,nLMB2,nLMB)
                m1 =lm22m(lm,nLMB2,nLMB)
 
-               sbc_cmb=tops(l1,m1)
-               if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-               if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-               rhs1(1,2*lm-1,threadid)      = real(sbc_cmb)
-               rhs1(1,2*lm,threadid)        =aimag(sbc_cmb)
+               rhs1(1,2*lm-1,threadid)      = real(tops(l1,m1))
+               rhs1(1,2*lm,threadid)        =aimag(tops(l1,m1))
                rhs1(n_r_max,2*lm-1,threadid)= real(bots(l1,m1))
                rhs1(n_r_max,2*lm,threadid)  =aimag(bots(l1,m1))
+               if ( l_vr_cmb ) then
+                  if ( l1 == 2 .and. m1 == 0 ) then
+                     rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)- &
+                     &                       dscond_cmb*real(tide_disp20)
+                     rhs1(1,2*lm,threadid)=rhs1(1,2*lm,threadid)- &
+                     &                     dscond_cmb*aimag(tide_disp20)
+                  end if
+                  if ( l1 == 2 .and. m1 == 2 ) then
+                     rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)- &
+                     &                       dscond_cmb*real(tide_disp22)
+                     rhs1(1,2*lm,threadid)=rhs1(1,2*lm,threadid)- &
+                     &                     dscond_cmb*aimag(tide_disp22)
+                  end if
+               end if
 
                do nR=2,n_r_max-1
                   rhs1(nR,2*lm-1,threadid)= real(work_LMloc(lm1,nR))
@@ -372,13 +382,25 @@ contains
             m = st_map%lm2m(lm)
             if ( ktops == 1 ) then ! Fixed temperature
                s_ghost(lm,nR)=tops(l,m)
-               if ( l == 2 .and. m == 0 ) s_ghost(lm,nR)=s_ghost(lm,nR)-dscond_cmb*tide_disp20
-               if ( l == 2 .and. m == 2 ) s_ghost(lm,nR)=s_ghost(lm,nR)-dscond_cmb*tide_disp22
+               if ( l_vr_cmb ) then
+                  if ( l == 2 .and. m == 0 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-dscond_cmb*tide_disp20
+                  end if
+                  if ( l == 2 .and. m == 2 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-dscond_cmb*tide_disp22
+                  end if
+               end if
             else ! Fixed flux
                !TBD
                s_ghost(lm,nR)=s_ghost(lm,nR)+fd_fac_top(l)*tops(l,m)
-               if ( l == 2 .and. m == 0 ) s_ghost(lm,nR)=s_ghost(lm,nR)-fd_fac_top(l)*dscond_cmb*tide_disp20
-               if ( l == 2 .and. m == 2 ) s_ghost(lm,nR)=s_ghost(lm,nR)-fd_fac_top(l)*dscond_cmb*tide_disp22
+               if ( l_vr_cmb ) then
+                  if ( l == 2 .and. m == 0 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-fd_fac_top(l)*dscond_cmb*tide_disp20
+                  end if
+                  if ( l == 2 .and. m == 2 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-fd_fac_top(l)*dscond_cmb*tide_disp22
+                  end if
+               end if
                !s_ghost(lm,nR)=tops(l,m)
             end if
             s_ghost(lm,nR-1)=zero ! Set ghost zone to zero
@@ -442,8 +464,14 @@ contains
                sg(lm,nRstart-1)=two*sg(lm,nRstart)-sg(lm,nRstart+1)
             else
                sg(lm,nRstart-1)=sg(lm,nRstart+1)-two*dr*tops(l,m)
-               if ( l == 2 .and. m == 0 ) sg(lm,nRstart-1)=sg(lm,nRstart-1)+two*dr*dscond_cmb*tide_disp20
-               if ( l == 2 .and. m == 2 ) sg(lm,nRstart-1)=sg(lm,nRstart-1)+two*dr*dscond_cmb*tide_disp22
+               if ( l_vr_cmb ) then
+                  if ( l == 2 .and. m == 0 ) then
+                     sg(lm,nRstart-1)=sg(lm,nRstart-1)+two*dr*dscond_cmb*tide_disp20
+                  end if
+                  if ( l == 2 .and. m == 2 ) then
+                     sg(lm,nRstart-1)=sg(lm,nRstart-1)+two*dr*dscond_cmb*tide_disp22
+                  end if
+               end if
             end if
          end do
       end if
@@ -878,8 +906,14 @@ contains
             l = st_map%lm2l(lm)
             m = st_map%lm2m(lm)
             s(lm,nRstart)=tops(l,m)
-            if ( l == 2 .and. m == 0 ) s(lm,nRstart)=s(lm,nRstart)-dscond_cmb*tide_disp20
-            if ( l == 2 .and. m == 2 ) s(lm,nRstart)=s(lm,nRstart)-dscond_cmb*tide_disp22
+            if ( l_vr_cmb ) then
+               if ( l == 2 .and. m == 0 ) then
+                  s(lm,nRstart)=s(lm,nRstart)-dscond_cmb*tide_disp20
+               end if
+               if ( l == 2 .and. m == 2 ) then
+                  s(lm,nRstart)=s(lm,nRstart)-dscond_cmb*tide_disp22
+               end if
+            end if
          end do
       end if
 
@@ -968,8 +1002,10 @@ contains
                        &                   bots(l1,m1), s(lm,:))
                else
                   sbc_cmb=tops(l1,m1)
-                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+                  if ( l_vr_cmb ) then
+                     if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+                     if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+                  end if
                   call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
                        &                   bots(l1,m1), s(lm,:))
                end if
@@ -985,8 +1021,10 @@ contains
                        &                   bots(l1,m1), s(lm,:))
                else
                   sbc_cmb=tops(l1,m1)
-                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+                  if ( l_vr_cmb ) then
+                     if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+                     if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+                  end if
                   call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
                        &                   bots(l1,m1), s(lm,:))
                end if
@@ -1001,8 +1039,10 @@ contains
                l1 = lm2l(lm)
                m1 = lm2m(lm)
                sbc_cmb=tops(l1,m1)
-               if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-               if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               if ( l_vr_cmb ) then
+                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               end if
                call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
                     &                   bots(l1,m1), s(lm,:))
             end do
@@ -1013,8 +1053,10 @@ contains
                l1 = lm2l(lm)
                m1 = lm2m(lm)
                sbc_cmb=tops(l1,m1)
-               if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-               if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               if ( l_vr_cmb )  then
+                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               end if
                call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, one, 0.0_cp, &
                     &                   bots(l1,m1), s(lm,:))
             end do
@@ -1025,8 +1067,10 @@ contains
                l1 = lm2l(lm)
                m1 = lm2m(lm)
                sbc_cmb=tops(l1,m1)
-               if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-               if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               if ( l_vr_cmb ) then
+                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               end if
                call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
                     &                   bots(l1,m1), s(lm,:))
             end do
@@ -1037,8 +1081,10 @@ contains
                l1 = lm2l(lm)
                m1 = lm2m(lm)
                sbc_cmb=tops(l1,m1)
-               if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-               if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               if ( l_vr_cmb ) then
+                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+               end if
                call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, one, 0.0_cp, &
                     &                   bots(l1,m1), s(lm,:))
             end do
