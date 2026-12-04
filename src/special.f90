@@ -58,9 +58,9 @@ module special
    real(cp), public :: tide_coeff(n_tide) ! Spectral coefficient of each component's displacement disp_2m
    real(cp), public :: tide_omega(n_tide) ! Fluid-frame frequency of each component
    real(cp), public :: l2_h2_ratio        ! Ratio of tidal Love numbers l2/h2 for lateral motion of the outer boundary (see Beuthe 2015)
-   complex(cp), public :: tide_disp20=zero  ! Radial displacement, (2,0)
+   real(cp), public :: tide_disp20=0.0_cp    ! Radial displacement, (2,0)
    complex(cp), public :: tide_disp22=zero  ! Radial displacement, (2,2)
-   complex(cp), public :: tide_ddisp20=zero ! Radial velocity, (2,0)
+   real(cp), public :: tide_ddisp20=0.0_cp   ! Radial velocity, (2,0)
    complex(cp), public :: tide_ddisp22=zero ! Radial velocity, (2,2)
 
    logical, public  :: l_vr_cmb    ! Radial flow BCs at CMB

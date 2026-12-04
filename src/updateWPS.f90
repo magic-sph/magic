@@ -19,7 +19,7 @@ module updateWPS_mod
    use physical_parameters, only: kbotv, ktopv, ktops, kbots, ra, opr, &
        &                          ViscHeatFac, ThExpNb, BuoFac,        &
        &                          CorFac, ktopp
-   use updateWP_mod, only: wbc20, wbc22, wbc2_20, wbc2_22, wbc22_icb, get_bc2_coeffs
+   use updateWP_mod, only: wbc20, wbc22, wbc2_20, wbc2_22, wbc22_icb, wbc2_22_icb
    use special, only: l_vr_cmb, l_vr_icb, tide_disp20, tide_disp22
    use num_param, only: dct_counter, solve_counter
    use init_fields, only: tops, bots
@@ -53,6 +53,7 @@ module updateWPS_mod
    logical, public, allocatable :: lWPSmat(:)
 
    integer :: maxThreads
+   integer :: l2m0, l2m2 ! lo_map positions of (2,0) and (2,2) on this rank
 
    public :: initialize_updateWPS, finalize_updateWPS, updateWPS, finish_exp_smat,&
    &         get_single_rhs_imp, assemble_single, finish_exp_smat_Rdist
@@ -64,6 +65,12 @@ contains
       integer, pointer :: nLMBs2(:)
 
       nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
+
+      !-- Positions of the forced modes (2,0) and (2,2) on this rank (-1 if absent)
+      l2m0=lo_map%lm2(2,0)
+      l2m2=lo_map%lm2(2,2)
+      if ( l2m0 < llm .or. l2m0 > ulm ) l2m0=-1
+      if ( l2m2 < llm .or. l2m2 > ulm ) l2m2=-1
 
       allocate( ps0Mat(2*n_r_max,2*n_r_max) )
       allocate( ps0Mat_fac(2*n_r_max,2) )
@@ -131,8 +138,6 @@ contains
       !-- Local variables:
       integer :: l1,m1          ! degree and order
       integer :: lm1,lm         ! position of (l,m) in array
-      complex(cp) :: sbc_cmb    ! Top boundary value of (l1,m1)
-      complex(cp) :: wcmb, w2cmb, wicb ! Boundary values of W for (l1,m1)
       integer :: nLMB2, nLMB
       integer :: nR             ! counts radial grid points
       integer :: n_r_out        ! counts cheb modes
@@ -224,8 +229,7 @@ contains
             do iChunk=1,nChunks
                !$omp task default(shared) &
                !$omp firstprivate(iChunk) &
-               !$omp private(lmB0,lm,lm1,m1,nR,n_r_out,wcmb,w2cmb,wicb) &
-               !$omp private(sbc_cmb,threadid)
+               !$omp private(lmB0,lm,lm1,m1,nR,n_r_out,threadid)
 
 #ifdef WITHOMP
                threadid = omp_get_thread_num()
@@ -237,32 +241,44 @@ contains
                   lm1=lm22lm(lm,nLMB2,nLMB)
                   m1 =lm22m(lm,nLMB2,nLMB)
 
-                  wcmb=zero
-                  w2cmb=zero
-                  wicb=zero
-                  sbc_cmb=tops(l1,m1)
-                  if ( l1 == 2 .and. m1 == 0 ) then
-                     wcmb=wbc20
-                     w2cmb=wbc2_20
-                     sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  else if ( l1 == 2 .and. m1 == 2 ) then
-                     wcmb=wbc22
-                     w2cmb=wbc2_22
-                     wicb=wbc22_icb
-                     sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-                  end if
-                  rhs1(1,2*lm-1,threadid)          = real(wcmb)
-                  rhs1(1,2*lm,threadid)            =aimag(wcmb)
-                  rhs1(n_r_max,2*lm-1,threadid)    = real(wicb)
-                  rhs1(n_r_max,2*lm,threadid)      =aimag(wicb)
-                  rhs1(n_r_max+1,2*lm-1,threadid)  = real(w2cmb)
-                  rhs1(n_r_max+1,2*lm,threadid)    =aimag(w2cmb)
+                  rhs1(1,2*lm-1,threadid)          =0.0_cp
+                  rhs1(1,2*lm,threadid)            =0.0_cp
+                  rhs1(n_r_max,2*lm-1,threadid)    =0.0_cp
+                  rhs1(n_r_max,2*lm,threadid)      =0.0_cp
+                  rhs1(n_r_max+1,2*lm-1,threadid)  =0.0_cp
+                  rhs1(n_r_max+1,2*lm,threadid)    =0.0_cp
                   rhs1(2*n_r_max,2*lm-1,threadid)  =0.0_cp
                   rhs1(2*n_r_max,2*lm,threadid)    =0.0_cp
-                  rhs1(2*n_r_max+1,2*lm-1,threadid)= real(sbc_cmb)
-                  rhs1(2*n_r_max+1,2*lm,threadid)  =aimag(sbc_cmb)
+                  rhs1(2*n_r_max+1,2*lm-1,threadid)= real(tops(l1,m1))
+                  rhs1(2*n_r_max+1,2*lm,threadid)  =aimag(tops(l1,m1))
                   rhs1(3*n_r_max,2*lm-1,threadid)  = real(bots(l1,m1))
                   rhs1(3*n_r_max,2*lm,threadid)    =aimag(bots(l1,m1))
+                  if ( l_vr_cmb ) then
+                     if ( l1 == 2 .and. m1 == 0 ) then
+                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)+wbc20
+                        rhs1(n_r_max+1,2*lm-1,threadid)=rhs1(n_r_max+1,2*lm-1,threadid)+wbc2_20
+                        rhs1(2*n_r_max+1,2*lm-1,threadid)=rhs1(2*n_r_max+1,2*lm-1,threadid)- &
+                        &                                 dscond_cmb*tide_disp20
+                     end if
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)+ real(wbc22)
+                        rhs1(1,2*lm,threadid)  =rhs1(1,2*lm,threadid)+aimag(wbc22)
+                        rhs1(n_r_max+1,2*lm-1,threadid)=rhs1(n_r_max+1,2*lm-1,threadid)+ real(wbc2_22)
+                        rhs1(n_r_max+1,2*lm,threadid)  =rhs1(n_r_max+1,2*lm,threadid)+aimag(wbc2_22)
+                        rhs1(2*n_r_max+1,2*lm-1,threadid)=rhs1(2*n_r_max+1,2*lm-1,threadid)- &
+                        &                                 dscond_cmb*real(tide_disp22)
+                        rhs1(2*n_r_max+1,2*lm,threadid)  =rhs1(2*n_r_max+1,2*lm,threadid)-   &
+                        &                                 dscond_cmb*aimag(tide_disp22)
+                     end if
+                  end if
+                  if ( l_vr_icb ) then
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(n_r_max,2*lm-1,threadid)=rhs1(n_r_max,2*lm-1,threadid)+ real(wbc22_icb)
+                        rhs1(n_r_max,2*lm,threadid)  =rhs1(n_r_max,2*lm,threadid)+aimag(wbc22_icb)
+                        rhs1(2*n_r_max,2*lm-1,threadid)=rhs1(2*n_r_max,2*lm-1,threadid)+ real(wbc2_22_icb)
+                        rhs1(2*n_r_max,2*lm,threadid)  =rhs1(2*n_r_max,2*lm,threadid)+aimag(wbc2_22_icb)
+                     end if
+                  end if
 
                   do nR=2,n_r_max-1
                      !-- dp and ds used as work arrays here
@@ -442,7 +458,7 @@ contains
       integer :: n_r_top, n_r_bot
       real(cp) :: dL, fac_bot, fac_top
       complex(cp) :: sbc_cmb ! Top boundary value of (l1,m1)
-      real(cp) :: a2_cmb, a1_cmb, a0_cmb, a2_icb, a1_icb, a0_icb ! Second b.c. on W
+      complex(cp) :: w2cmb, w2icb ! r.h.s. of the second b.c. on W
       integer, pointer :: lm2l(:), lm2m(:)
 
       lm2l(1:lm_max) => lo_map%lm2l
@@ -653,21 +669,40 @@ contains
       !-- second b.c. on W of the (l=2,m=0) and (l=2,m=2) modes
       if ( l_vr_cmb .or. l_vr_icb ) then
          !$omp single
-         call get_bc2_coeffs(n_r_cmb, 2, a2_cmb, a1_cmb, a0_cmb)
-         call get_bc2_coeffs(n_r_icb, 2, a2_icb, a1_icb, a0_icb)
-         lm=lo_map%lm2(2,0)
-         if ( lm >= llm .and. lm <= ulm ) then
-            w(lm,1)=wbc20
-            call rscheme_oc%robin_bc(a2_cmb, a1_cmb, wbc2_20-a0_cmb*wbc20, &
-                 &                   a2_icb, a1_icb, zero, dw(lm,:))
-         end if
-         lm=lo_map%lm2(2,2)
-         if ( lm >= llm .and. lm <= ulm ) then
-            w(lm,1)      =wbc22
-            w(lm,n_r_max)=wbc22_icb
-            call rscheme_oc%robin_bc(a2_cmb, a1_cmb, wbc2_22-a0_cmb*wbc22,         &
-                 &                   a2_icb, a1_icb, -a0_icb*wbc22_icb, dw(lm,:))
-         end if
+         fac_top=-two*or1(1)-beta(1)
+         fac_bot=-two*or1(n_r_max)-beta(n_r_max)
+         do m1=0,2,2
+            lm=l2m0
+            if ( m1 == 2 ) lm=l2m2
+            if ( lm == -1 ) cycle ! Block for l_axi
+            if ( m1 == 0 ) then
+               w(lm,1)=w(lm,1)+wbc20
+               w2cmb  =wbc2_20
+               w2icb  =zero
+            else
+               w(lm,1)      =w(lm,1)+wbc22
+               w(lm,n_r_max)=w(lm,n_r_max)+wbc22_icb
+               w2cmb        =wbc2_22
+               w2icb        =wbc2_22_icb
+            end if
+            if ( l_full_sphere ) then
+               if ( ktopv == 1 ) then ! Stress-free
+                  call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, 0.0_cp, zero, dw(lm,:))
+               else
+                  call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, 0.0_cp, zero, dw(lm,:))
+               end if
+            else ! Spherical shell
+               if ( ktopv /= 1 .and. kbotv /= 1 ) then ! Rigid at both boundaries
+                  call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, 0.0_cp, one, w2icb, dw(lm,:))
+               else if ( ktopv /= 1 .and. kbotv == 1 ) then ! Rigid top/Stress-free bottom
+                  call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, fac_bot, w2icb, dw(lm,:))
+               else if ( ktopv == 1 .and. kbotv /= 1 ) then ! Rigid bottom/Stress-free top
+                  call rscheme_oc%robin_bc(one, fac_top, w2cmb, 0.0_cp, one, w2icb, dw(lm,:))
+               else ! Stress-free at both boundaries
+                  call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, fac_bot, w2icb, dw(lm,:))
+               end if
+            end if
+         end do
          !$omp end single
       end if
 
@@ -974,8 +1009,7 @@ contains
          if ( ktopv == 1 ) then  ! free slip !
             wpsMat(n_r_max+1,nR_out)=rscheme_oc%rnorm * (          &
             &                        rscheme_oc%d2rMat(1,nR_out) - &
-            &    (two*or1(1)+beta(1))*rscheme_oc%drMat(1,nR_out) + &
-            &               dLh*or2(1)*rscheme_oc%rMat(1,nR_out) )
+            &    (two*or1(1)+beta(1))*rscheme_oc%drMat(1,nR_out) )
          else                    ! no slip, note exception for l=1,m=0
             wpsMat(n_r_max+1,nR_out)=rscheme_oc%rnorm*rscheme_oc%drMat(1,nR_out)
          end if
@@ -995,9 +1029,7 @@ contains
                wpsMat(2*n_r_max,nR_out)=rscheme_oc%rnorm * (               &
                &                       rscheme_oc%d2rMat(n_r_max,nR_out) - &
                &                      (two*or1(n_r_max)+beta(n_r_max))*    &
-               &                        rscheme_oc%drMat(n_r_max,nR_out) + &
-               &         dLh*or2(n_r_max)*rscheme_oc%rMat(n_r_max,nR_out) )
-
+               &                        rscheme_oc%drMat(n_r_max,nR_out) )
             else                 ! no slip, note exception for l=1,m=0
                wpsMat(2*n_r_max,nR_out)=rscheme_oc%rnorm* &
                &                        rscheme_oc%drMat(n_r_max,nR_out)

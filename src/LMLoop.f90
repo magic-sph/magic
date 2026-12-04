@@ -551,8 +551,8 @@ contains
                  &                tscheme)
          end if
          if ( l_update_v ) then
-            call assemble_pol(time, s_LMloc, xi_LMloc, w_LMloc, dw_LMloc, ddw_LMloc, &
-                 &            p_LMloc, dp_LMloc, dwdt, dpdt, dpdt%expl(:,:,1),       &
+            call assemble_pol(s_LMloc, xi_LMloc, w_LMloc, dw_LMloc, ddw_LMloc, &
+                 &            p_LMloc, dp_LMloc, dwdt, dpdt, dpdt%expl(:,:,1), &
                  &            tscheme, lPressNext, lRmsNext)
          end if
       end if
@@ -604,8 +604,8 @@ contains
       end if
 
       if ( l_update_v ) then
-         call assemble_pol_Rloc(time, block_sze, nblocks, w_Rloc, dw_Rloc, ddw_Rloc, p_Rloc, &
-              &                 dp_Rloc, dwdt, dpdt%expl(:,:,1), tscheme, lPressNext,        &
+         call assemble_pol_Rloc(block_sze, nblocks, w_Rloc, dw_Rloc, ddw_Rloc, p_Rloc, &
+              &                 dp_Rloc, dwdt, dpdt%expl(:,:,1), tscheme, lPressNext,  &
               &                 lRmsNext)
 
          call assemble_tor_Rloc(time, z_Rloc, dz_Rloc, dzdt, domega_ic_dt,    &

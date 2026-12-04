@@ -258,9 +258,7 @@ contains
                if ( l_vr_cmb ) then
                   if ( l1 == 2 .and. m1 == 0 ) then
                      rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)- &
-                     &                       dscond_cmb*real(tide_disp20)
-                     rhs1(1,2*lm,threadid)=rhs1(1,2*lm,threadid)- &
-                     &                     dscond_cmb*aimag(tide_disp20)
+                     &                       dscond_cmb*tide_disp20
                   end if
                   if ( l1 == 2 .and. m1 == 2 ) then
                      rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)- &
