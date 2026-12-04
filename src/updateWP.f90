@@ -54,6 +54,7 @@ module updateWP_mod
    type(type_penta_par), public :: wMat_FD
    type(type_tri_par), public :: ellMat_FD, p0Mat_FD
    complex(cp), public, allocatable :: w_ghost(:,:), p0_ghost(:)
+   real(cp) :: fd_fac_top=0.0_cp, fd_fac_bot=0.0_cp
 
    integer :: maxThreads, size_rhs1
 
@@ -735,18 +736,18 @@ contains
       if ( l_vr_cmb ) then
          if ( nRstart <= 2 .and. nRstop >= 2 ) then
             if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
-               !w_ghost(l2m0,2)=w_ghost(l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
+               w_ghost(l2m0,2)=w_ghost(l2m0,2)+fd_fac_top*wbc2_20
             end if
             if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-               !w_ghost(l2m2,2)=w_ghost(l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
+               w_ghost(l2m2,2)=w_ghost(l2m2,2)+fd_fac_top*wbc2_22
             end if
          end if
       end if
       if ( l_vr_icb ) then
          if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
             if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-               !w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+wbc2_fac_icb(2)*&
-               !&                       wbc2_22_icb
+               w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+fd_fac_bot*&
+               &                       wbc2_22_icb
             end if
          end if
       end if
@@ -765,10 +766,12 @@ contains
 
       !-- Local variables
       integer :: lm, l, lm_start, lm_stop, l2m2, l2m0
-      real(cp) :: dr
+      real(cp) :: dr, fac
 
-      l2m2=st_map%lm2(2,2)
-      l2m0=st_map%lm2(2,0)
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         l2m2=st_map%lm2(2,2)
+         l2m0=st_map%lm2(2,0)
+      end if
 
       if ( lPressNext ) then
          if ( nRstart == n_r_cmb ) then
@@ -796,6 +799,21 @@ contains
             end if
             wg(lm,nRstart-2)=zero
          end do
+
+         !-- Prescribed motion of the boundary
+         if ( l_vr_cmb ) then
+            if ( ktopv == 1 ) then ! Stress-free
+               fac=dr*dr/ (one+half*(two*or1(1)+beta(1))*dr)
+            else
+               fac=-two*dr
+            end if
+            if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+               wg(l2m0,nRstart-1)=wg(l2m0,nRstart-1)+fac*wbc2_20
+            end if
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               wg(l2m2,nRstart-1)=wg(l2m2,nRstart-1)+fac*wbc2_22
+            end if
+         end if
       end if
 
       !-- Lower boundary
@@ -820,6 +838,20 @@ contains
             end if
             wg(lm,nRstop+2)=zero
          end do
+
+         !-- Prescribed motion of the boundary
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            if ( l_full_sphere ) then
+               fac=dr*dr
+            else
+               if ( kbotv == 1 ) then ! Stress-free
+                  fac=dr*dr/(one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               else
+                  fac=two*dr
+               end if
+            end if
+            wg(l2m2,nRstop+1)=wg(l2m2,nRstop+1)+fac*wbc2_22_icb
+         end if
       end if
       !$omp end parallel
 
@@ -2537,7 +2569,7 @@ contains
 
       !-- local variables:
       integer :: nR, l
-      real(cp) :: dLh, dr, fac
+      real(cp) :: dLh, dr, fac, h
 
       !----- Bulk points (first and last lines always set for non-penetration condition)
       !$omp parallel default(shared) private(nR,l,dLh)
@@ -2623,32 +2655,43 @@ contains
          wMat%up2(l,n_r_max) =0.0_cp
 
          !-- Second part of B.C.
+         !-- Top boundary
+         dr=r(2)-r(1)
          if ( ktopv == 1 ) then ! free slip
-            dr=r(2)-r(1)
-            fac=(one-half*(two*or1(1)+beta(1))*dr)/(one+half*(two*or1(1)+beta(1))*dr)
+            h =half*(two*or1(1)+beta(1))*dr
+            fac=(one-h)/(one+h)
             wMat%diag(l,2)=wMat%diag(l,2)-fac*wMat%low2(l,2)
-            wMat%low1(l,2)=wMat%low1(l,2)+two/(one+half*(two*or1(1)+beta(1))*dr)*&
-            &              wMat%low2(l,2)
+            wMat%low1(l,2)=wMat%low1(l,2)+two/(one+h)*wMat%low2(l,2)
+            if ( l_vr_cmb .and. l==2 ) fd_fac_top=-dr*dr/(one+h)*wMat%low2(l,2)
          else ! No slip
             wMat%diag(l,2)=wMat%diag(l,2)+wMat%low2(l,2)
+            if ( l_vr_cmb .and. l==2 ) fd_fac_top=two*dr*wMat%low2(l,2)
          end if
 
+         !-- Bottom boundary
+         dr=r(n_r_max)-r(n_r_max-1)
          if ( l_full_sphere ) then
             if ( l== 1 ) then ! dw=0
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
             else ! ddw=0
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-wMat%up2(l,n_r_max-1)
+               if ( l_vr_icb .and. l==2 ) then
+                  fd_fac_bot=-dr*dr*wMat%up2(l,n_r_max-1)
+               end if
             end if
          else
             if ( kbotv == 1 ) then ! free-slip
-               dr=r(n_r_max)-r(n_r_max-1)
-               fac=(one+half*(two*or1(n_r_max)+beta(n_r_max))*dr)/ &
-               &   (one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               h =half*(two*or1(n_r_max)+beta(n_r_max))*dr
+               fac=(one+h)/(one-h)
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-fac*wMat%up2(l,n_r_max-1)
-               wMat%up1(l,n_r_max-1)=wMat%up1(l,n_r_max-1)+two*wMat%up2(l,n_r_max-1) &
-               &                     /(one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               wMat%up1(l,n_r_max-1)=wMat%up1(l,n_r_max-1) + &
+               &                     two/(one-h)*wMat%up2(l,n_r_max-1)
+               if ( l_vr_icb .and. l==2 ) then
+                  fd_fac_bot=-dr*dr/(one-h)*wMat%up2(l,n_r_max-1)
+               end if
             else ! no slip
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
+               if ( l_vr_icb .and. l==2 ) fd_fac_bot=-two*dr*wMat%up2(l,n_r_max-1)
             end if
          end if
       end do ! Loop over \ell
