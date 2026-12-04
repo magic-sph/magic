@@ -448,8 +448,10 @@ contains
                   end if
                   if ( l_vr_icb ) then
                      if ( l1 == 2 .and. m1 == 2 ) then
-                        rhs1(n_r_max,2*lm-1,threadid)=rhs1(n_r_max,2*lm-1,threadid)+ real(wbc22_icb)
-                        rhs1(n_r_max,2*lm,threadid)  =rhs1(n_r_max,2*lm,threadid)+aimag(wbc22_icb)
+                        rhs1(n_r_max,2*lm-1,threadid)=rhs1(n_r_max,2*lm-1,threadid)+ &
+                        &                             real(wbc22_icb)
+                        rhs1(n_r_max,2*lm,threadid)  =rhs1(n_r_max,2*lm,threadid)+ &
+                        &                             aimag(wbc22_icb)
                      end if
                   end if
 
@@ -463,14 +465,18 @@ contains
                            rhs1(2,2*lm-1,threadid)=rhs1(2,2*lm-1,threadid)+wbc2_20
                         end if
                         if ( l1 == 2 .and. m1 == 2 ) then
-                           rhs1(2,2*lm-1,threadid)=rhs1(2,2*lm-1,threadid)+ real(wbc2_22)
-                           rhs1(2,2*lm,threadid)  =rhs1(2,2*lm,threadid)+aimag(wbc2_22)
+                           rhs1(2,2*lm-1,threadid)=rhs1(2,2*lm-1,threadid)+ &
+                           &                       real(wbc2_22)
+                           rhs1(2,2*lm,threadid)  =rhs1(2,2*lm,threadid)+ &
+                           &                       aimag(wbc2_22)
                         end if
                      end if
                      if ( l_vr_icb ) then
                         if ( l1 == 2 .and. m1 == 2 ) then
-                           rhs1(n_r_max-1,2*lm-1,threadid)=rhs1(n_r_max-1,2*lm-1,threadid)+ real(wbc2_22_icb)
-                           rhs1(n_r_max-1,2*lm,threadid)  =rhs1(n_r_max-1,2*lm,threadid)+aimag(wbc2_22_icb)
+                           rhs1(n_r_max-1,2*lm-1,threadid)=  &
+                           &         rhs1(n_r_max-1,2*lm-1,threadid)+real(wbc2_22_icb)
+                           rhs1(n_r_max-1,2*lm,threadid)  =  &
+                           &         rhs1(n_r_max-1,2*lm,threadid)+aimag(wbc2_22_icb)
                         end if
                      end if
 
@@ -507,17 +513,22 @@ contains
                      rhs1(2*n_r_max,2*lm,threadid)  =0.0_cp
                      if ( l_vr_cmb ) then
                         if ( l1 == 2 .and. m1 == 0 ) then
-                           rhs1(n_r_max+1,2*lm-1,threadid)=rhs1(n_r_max+1,2*lm-1,threadid)+wbc2_20
+                           rhs1(n_r_max+1,2*lm-1,threadid)= &
+                           &               rhs1(n_r_max+1,2*lm-1,threadid)+wbc2_20
                         end if
                         if ( l1 == 2 .and. m1 == 2 ) then
-                           rhs1(n_r_max+1,2*lm-1,threadid)=rhs1(n_r_max+1,2*lm-1,threadid)+ real(wbc2_22)
-                           rhs1(n_r_max+1,2*lm,threadid)  =rhs1(n_r_max+1,2*lm,threadid)+aimag(wbc2_22)
+                           rhs1(n_r_max+1,2*lm-1,threadid)=  &
+                           &         rhs1(n_r_max+1,2*lm-1,threadid)+ real(wbc2_22)
+                           rhs1(n_r_max+1,2*lm,threadid)  =  &
+                           &         rhs1(n_r_max+1,2*lm,threadid)+aimag(wbc2_22)
                         end if
                      end if
                      if ( l_vr_icb ) then
                         if ( l1 == 2 .and. m1 == 2 ) then
-                           rhs1(2*n_r_max,2*lm-1,threadid)=rhs1(2*n_r_max,2*lm-1,threadid)+ real(wbc2_22_icb)
-                           rhs1(2*n_r_max,2*lm,threadid)  =rhs1(2*n_r_max,2*lm,threadid)+aimag(wbc2_22_icb)
+                           rhs1(2*n_r_max,2*lm-1,threadid)= &
+                           &        rhs1(2*n_r_max,2*lm-1,threadid)+ real(wbc2_22_icb)
+                           rhs1(2*n_r_max,2*lm,threadid)  = &
+                           &        rhs1(2*n_r_max,2*lm,threadid)+aimag(wbc2_22_icb)
                         end if
                      end if
                      do nR=2,n_r_max-1
@@ -970,18 +981,22 @@ contains
                         rhs0(2,2*lm-1,threadid)=rhs0(2,2*lm-1,threadid)+wbc2_20
                      end if
                      if ( l1 == 2 .and. m1 == 2 ) then
-                        rhs0(1,2*lm-1,threadid)=rhs0(1,2*lm-1,threadid)+ real(wbc22)
+                        rhs0(1,2*lm-1,threadid)=rhs0(1,2*lm-1,threadid)+real(wbc22)
                         rhs0(1,2*lm,threadid)  =rhs0(1,2*lm,threadid)+aimag(wbc22)
-                        rhs0(2,2*lm-1,threadid)=rhs0(2,2*lm-1,threadid)+ real(wbc2_22)
+                        rhs0(2,2*lm-1,threadid)=rhs0(2,2*lm-1,threadid)+real(wbc2_22)
                         rhs0(2,2*lm,threadid)  =rhs0(2,2*lm,threadid)+aimag(wbc2_22)
                      end if
                   end if
                   if ( l_vr_icb ) then
                      if ( l1 == 2 .and. m1 == 2 ) then
-                        rhs0(n_r_max,2*lm-1,threadid)=rhs0(n_r_max,2*lm-1,threadid)+ real(wbc22_icb)
-                        rhs0(n_r_max,2*lm,threadid)  =rhs0(n_r_max,2*lm,threadid)+aimag(wbc22_icb)
-                        rhs0(n_r_max-1,2*lm-1,threadid)=rhs0(n_r_max-1,2*lm-1,threadid)+ real(wbc2_22_icb)
-                        rhs0(n_r_max-1,2*lm,threadid)  =rhs0(n_r_max-1,2*lm,threadid)+aimag(wbc2_22_icb)
+                        rhs0(n_r_max,2*lm-1,threadid)=rhs0(n_r_max,2*lm-1,threadid)+&
+                        &                             real(wbc22_icb)
+                        rhs0(n_r_max,2*lm,threadid)  =rhs0(n_r_max,2*lm,threadid)+  &
+                        &                             aimag(wbc22_icb)
+                        rhs0(n_r_max-1,2*lm-1,threadid)=    &
+                        &        rhs0(n_r_max-1,2*lm-1,threadid)+real(wbc2_22_icb)
+                        rhs0(n_r_max-1,2*lm,threadid)  =    &
+                        &        rhs0(n_r_max-1,2*lm,threadid)+aimag(wbc2_22_icb)
                      end if
                   end if
                   do nR=3,n_r_max-2
@@ -1729,9 +1744,11 @@ contains
                do lm=start_lm,stop_lm
                   l1 = lm2l(lm)
                   if ( l1 == 1 ) then
-                     call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, &
+                          &                   zero, dw(lm,:))
                   else
-                     call rscheme_oc%robin_bc(one, fac_top, zero, one, 0.0_cp, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, zero, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
                   end if
                end do
             else
@@ -1741,7 +1758,8 @@ contains
                      dw(lm,1)      =zero
                      dw(lm,n_r_max)=zero
                   else
-                     call rscheme_oc%robin_bc(0.0_cp, one, zero, one, 0.0_cp, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(0.0_cp, one, zero, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
                   end if
                end do
             end if
@@ -1754,18 +1772,21 @@ contains
             else if ( ktopv /= 1 .and. kbotv == 1 ) then ! Rigid top/Stress-free bottom
                fac_bot=-two*or1(n_r_max)-beta(n_r_max)
                do lm=start_lm,stop_lm
-                  call rscheme_oc%robin_bc(0.0_cp, one, zero, one, fac_bot, zero, dw(lm,:))
+                  call rscheme_oc%robin_bc(0.0_cp, one, zero, one, fac_bot, &
+                       &                   zero, dw(lm,:))
                end do
             else if ( ktopv == 1 .and. kbotv /= 1 ) then ! Rigid bottom/Stress-free top
                fac_top=-two*or1(1)-beta(1)
                do lm=start_lm,stop_lm
-                  call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, zero, dw(lm,:))
+                  call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, &
+                       &                   zero, dw(lm,:))
                end do
             else if ( ktopv == 1 .and. kbotv == 1 ) then ! Stress-free at both boundaries
                fac_bot=-two*or1(n_r_max)-beta(n_r_max)
                fac_top=-two*or1(1)-beta(1)
                do lm=start_lm,stop_lm
-                  call rscheme_oc%robin_bc(one, fac_top, zero, one, fac_bot, zero, dw(lm,:))
+                  call rscheme_oc%robin_bc(one, fac_top, zero, one, fac_bot, &
+                       &                   zero, dw(lm,:))
                end do
             end if
          end if
@@ -1791,19 +1812,25 @@ contains
                end if
                if ( l_full_sphere ) then
                   if ( ktopv == 1 ) then ! Stress-free
-                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, 0.0_cp, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
                   else
-                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, 0.0_cp, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
                   end if
                else ! Spherical shell
                   if ( ktopv /= 1 .and. kbotv /= 1 ) then ! Rigid at both boundaries
-                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, 0.0_cp, one, w2icb, dw(lm,:))
+                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, 0.0_cp, one, &
+                          &                   w2icb, dw(lm,:))
                   else if ( ktopv /= 1 .and. kbotv == 1 ) then ! Rigid top/Stress-free bottom
-                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, fac_bot, w2icb, dw(lm,:))
+                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, fac_bot, &
+                          &                   w2icb, dw(lm,:))
                   else if ( ktopv == 1 .and. kbotv /= 1 ) then ! Rigid bottom/Stress-free top
-                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, 0.0_cp, one, w2icb, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, 0.0_cp, one, &
+                          &                   w2icb, dw(lm,:))
                   else ! Stress-free at both boundaries
-                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, fac_bot, w2icb, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, fac_bot, &
+                          &                   w2icb, dw(lm,:))
                   end if
                end if
             end do
