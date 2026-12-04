@@ -991,7 +991,7 @@ contains
       !-- Get the boundary points using Canuto (1986) approach
       if ( l_full_sphere) then
          if ( ktops == 1 ) then ! Fixed entropy at the outer boundary
-            !$omp do private(lm,l1,m1,sbc_cmb)
+            !$omp do private(lm,l1,m1)
             do lm=llm,ulm
                l1 = lm2l(lm)
                m1 = lm2m(lm)
@@ -999,18 +999,13 @@ contains
                   call rscheme_oc%robin_bc(0.0_cp, one, tops(l1,m1), one, 0.0_cp, &
                        &                   bots(l1,m1), s(lm,:))
                else
-                  sbc_cmb=tops(l1,m1)
-                  if ( l_vr_cmb ) then
-                     if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                     if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-                  end if
-                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                  call rscheme_oc%robin_bc(0.0_cp, one, tops(l1,m1), 0.0_cp, one, &
                        &                   bots(l1,m1), s(lm,:))
                end if
             end do
             !$omp end do
          else ! Fixed flux at the outer boundary
-            !$omp do private(lm,l1,m1,sbc_cmb)
+            !$omp do private(lm,l1,m1)
             do lm=llm,ulm
                l1 = lm2l(lm)
                m1 = lm2m(lm)
@@ -1018,12 +1013,7 @@ contains
                   call rscheme_oc%robin_bc(one, 0.0_cp, tops(l1,m1), one, 0.0_cp, &
                        &                   bots(l1,m1), s(lm,:))
                else
-                  sbc_cmb=tops(l1,m1)
-                  if ( l_vr_cmb ) then
-                     if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                     if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-                  end if
-                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                  call rscheme_oc%robin_bc(one, 0.0_cp, tops(l1,m1), 0.0_cp, one, &
                        &                   bots(l1,m1), s(lm,:))
                end if
             end do
@@ -1032,63 +1022,84 @@ contains
       else ! Spherical shell
          !-- Boundary conditions
          if ( ktops==1 .and. kbots==1 ) then ! Dirichlet on both sides
-            !$omp do private(lm,l1,m1,sbc_cmb)
+            !$omp do private(lm,l1,m1)
             do lm=llm,ulm
                l1 = lm2l(lm)
                m1 = lm2m(lm)
-               sbc_cmb=tops(l1,m1)
-               if ( l_vr_cmb ) then
-                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-               end if
-               call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+               call rscheme_oc%robin_bc(0.0_cp, one, tops(l1,m1), 0.0_cp, one, &
                     &                   bots(l1,m1), s(lm,:))
             end do
             !$omp end do
          else if ( ktops==1 .and. kbots /= 1 ) then ! Dirichlet: top and Neumann: bot
-            !$omp do private(lm,l1,m1,sbc_cmb)
+            !$omp do private(lm,l1,m1)
             do lm=llm,ulm
                l1 = lm2l(lm)
                m1 = lm2m(lm)
-               sbc_cmb=tops(l1,m1)
-               if ( l_vr_cmb )  then
-                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-               end if
-               call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, one, 0.0_cp, &
+               call rscheme_oc%robin_bc(0.0_cp, one, tops(l1,m1), one, 0.0_cp, &
                     &                   bots(l1,m1), s(lm,:))
             end do
             !$omp end do
          else if ( kbots==1 .and. ktops /= 1 ) then ! Dirichlet: bot and Neumann: top
-            !$omp do private(lm,l1,m1,sbc_cmb)
+            !$omp do private(lm,l1,m1)
             do lm=llm,ulm
                l1 = lm2l(lm)
                m1 = lm2m(lm)
-               sbc_cmb=tops(l1,m1)
-               if ( l_vr_cmb ) then
-                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-               end if
-               call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+               call rscheme_oc%robin_bc(one, 0.0_cp, tops(l1,m1), 0.0_cp, one, &
                     &                   bots(l1,m1), s(lm,:))
             end do
             !$omp end do
          else if ( kbots /=1 .and. kbots /= 1 ) then ! Neumann on both sides
-            !$omp do private(lm,l1,m1,sbc_cmb)
+            !$omp do private(lm,l1,m1)
             do lm=llm,ulm
                l1 = lm2l(lm)
                m1 = lm2m(lm)
-               sbc_cmb=tops(l1,m1)
-               if ( l_vr_cmb ) then
-                  if ( l1 == 2 .and. m1 == 0 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
-                  if ( l1 == 2 .and. m1 == 2 ) sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
-               end if
-               call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, one, 0.0_cp, &
+               call rscheme_oc%robin_bc(one, 0.0_cp, tops(l1,m1), one, 0.0_cp, &
                     &                   bots(l1,m1), s(lm,:))
             end do
             !$omp end do
          end if
       end if
+
+      !$omp single
+      !-- Get the boundary points using Canuto (1986) approach
+      if ( l_vr_cmb ) then
+         do m1=0,2,2
+            lm=lo_map%lm2(2,2)
+            if ( m1 == 2 ) lm=lo_map%lm2(2,0)
+            if ( lm == -1 ) cycle ! Block for l_axi
+            sbc_cmb=tops(2,m1)
+            if ( m1 == 0 ) then
+               sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+            else
+               sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+            end if
+
+            if ( l_full_sphere) then
+               if ( ktops == 1 ) then ! Fixed entropy at the outer boundary
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               end if
+            else ! Spherical shell
+               if ( ktops==1 .and. kbots==1 ) then ! Dirichlet on both sides
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( ktops==1 .and. kbots /= 1 ) then ! Dirichlet: top and Neumann: bot
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, one, 0.0_cp, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( kbots==1 .and. ktops /= 1 ) then ! Dirichlet: bot and Neumann: top
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( kbots /=1 .and. kbots /= 1 ) then ! Neumann on both sides
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, one, 0.0_cp, &
+                       &                   bots(l1,m1), s(lm,:))
+               end if
+            end if
+         end do
+      end if
+      !$omp end single
       !$omp end parallel
 
       !-- Finally call the construction of the implicit terms for the first stage

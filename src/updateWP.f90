@@ -6,6 +6,7 @@ module updateWP_mod
 
    use omp_lib
    use precision_mod
+   use parallel_mod
    use mem_alloc, only: bytes_allocated
    use truncation, only: lm_max, n_r_max, l_max, m_min
    use radial_data, only: n_r_cmb, n_r_icb, nRstart, nRstop
@@ -14,19 +15,15 @@ module updateWP_mod
        &                       rscheme_oc, ddLvisc, ddbeta, orho1, r_cmb
    use physical_parameters, only: kbotv, ktopv, ra, BuoFac, ChemFac,   &
        &                          ViscHeatFac, ThExpNb, ktopp
-   use special, only: ellip_fac_cmb, ellip_fac_icb, tide_ddisp20, tide_ddisp22, &
-       &              l_vr_cmb, l_vr_icb, l2_h2_ratio, wbc20, wbc2_20,          &
-       &              wbc22, wbc2_22, wbc22_icb, wbc2_22_icb
+   use special, only: l_vr_cmb, l_vr_icb, wbc20, wbc2_20, wbc22, wbc2_22, &
+       &              wbc22_icb, wbc2_22_icb
    use num_param, only: dct_counter, solve_counter
-   use init_fields, only: omegaOsz_ma1, tShift_ma1, omegaOsz_ic1, tShift_ic1
    use blocking, only: lo_sub_map, lo_map, llm, ulm, st_map
    use horizontal_data, only: hdif_V
    use logic, only: l_chemical_conv, l_RMS, l_double_curl,             &
        &            l_fluxProfs, l_finite_diff, l_full_sphere, l_heat, &
        &            l_parallel_solve
    use RMS, only: DifPol2hInt, DifPolLMr
-   use communications, only: get_global_sum
-   use parallel_mod
    use radial_der, only: get_dddr, get_ddr, get_dr, get_dr_Rloc, get_ddddr_ghost, &
        &                 bulk_to_ghost, exch_ghosts
    use integration, only: rInt_R
@@ -57,10 +54,8 @@ module updateWP_mod
    type(type_penta_par), public :: wMat_FD
    type(type_tri_par), public :: ellMat_FD, p0Mat_FD
    complex(cp), public, allocatable :: w_ghost(:,:), p0_ghost(:)
-   real(cp), allocatable :: wbc2_fac_cmb(:), wbc2_fac_icb(:) ! Ghost r.h.s. factors (FD, before LU)
 
    integer :: maxThreads, size_rhs1
-   !integer :: l2m0, l2m2 ! lo_map positions of (2,0) and (2,2) on this rank
 
    public :: initialize_updateWP, finalize_updateWP, updateWP, assemble_pol,       &
    &         finish_exp_pol, get_pol_rhs_imp, finish_exp_pol_Rdist, fill_ghosts_W, &
@@ -186,10 +181,6 @@ contains
 
          call p0Mat_FD%initialize(1,n_r_max,1,1)
          call wMat_FD%initialize(1,n_r_max,0,l_max)
-         allocate( wbc2_fac_cmb(0:l_max), wbc2_fac_icb(0:l_max) )
-         bytes_allocated=bytes_allocated+2*(l_max+1)*SIZEOF_DEF_REAL
-         wbc2_fac_cmb(:)=0.0_cp
-         wbc2_fac_icb(:)=0.0_cp
 
          !-- Allocate an array with ghost zones
          allocate( w_ghost(lm_max,nRstart-2:nRstop+2), p0_ghost(nRstart-1:nRstop+1) )
@@ -255,7 +246,7 @@ contains
       else ! Parallel solver
          call p0Mat_FD%finalize()
          call wMat_FD%finalize()
-         deallocate( w_ghost, p0_ghost, wbc2_fac_cmb, wbc2_fac_icb )
+         deallocate( w_ghost, p0_ghost )
          if ( l_RMS .or. l_FluxProfs ) deallocate( dwold )
          if ( tscheme%l_assembly .and. l_double_curl ) call ellMat_FD%finalize()
       end if
@@ -264,7 +255,7 @@ contains
 
    end subroutine finalize_updateWP
 !-----------------------------------------------------------------------------
-   subroutine updateWP(time, s, xi, w, dw, ddw, dwdt, p, dp, dpdt, tscheme, &
+   subroutine updateWP(s, xi, w, dw, ddw, dwdt, p, dp, dpdt, tscheme, &
               &        lRmsNext, lPressNext)
       !
       !  updates the poloidal velocity potential w, the pressure p, and
@@ -275,7 +266,6 @@ contains
       class(type_tscheme), intent(in) :: tscheme
       logical,             intent(in) :: lRmsNext
       logical,             intent(in) :: lPressNext
-      real(cp),            intent(in) :: time
       type(type_tarray), intent(inout) :: dpdt
       type(type_tarray), intent(inout) :: dwdt
       complex(cp),       intent(inout) :: s(llm:ulm,n_r_max)
@@ -649,11 +639,10 @@ contains
 
    end subroutine updateWP
 !------------------------------------------------------------------------------
-   subroutine prepareW_FD(time, tscheme, dwdt, lPressNext)
+   subroutine prepareW_FD(tscheme, dwdt, lPressNext)
 
       !-- Input of variable
       logical,             intent(in) :: lPressNext
-      real(cp),            intent(in) :: time
       class(type_tscheme), intent(in) :: tscheme
 
       !-- Input/output of scalar fields:
@@ -746,18 +735,18 @@ contains
       if ( l_vr_cmb ) then
          if ( nRstart <= 2 .and. nRstop >= 2 ) then
             if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
-               w_ghost(l2m0,2)=w_ghost(l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
+               !w_ghost(l2m0,2)=w_ghost(l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
             end if
             if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-               w_ghost(l2m2,2)=w_ghost(l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
+               !w_ghost(l2m2,2)=w_ghost(l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
             end if
          end if
       end if
       if ( l_vr_icb ) then
          if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
             if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-               w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+wbc2_fac_icb(2)*&
-               &                       wbc2_22_icb
+               !w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+wbc2_fac_icb(2)*&
+               !&                       wbc2_22_icb
             end if
          end if
       end if
@@ -2551,7 +2540,7 @@ contains
       real(cp) :: dLh, dr, fac
 
       !----- Bulk points (first and last lines always set for non-penetration condition)
-      !$omp parallel default(shared) private(nR,l,dLh,c_in,c_bc,c_rhs)
+      !$omp parallel default(shared) private(nR,l,dLh)
       !$omp do
       do nR=2,n_r_max-1
          do l=1,l_max
