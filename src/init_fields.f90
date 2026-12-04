@@ -1570,7 +1570,7 @@ contains
 
       !-- Local variables
       complex(cp) :: bf_Rloc(lm_max,nRstart:nRstop), bfLM(lm_max)
-      integer :: lm,l,m,nR,nTheta,nPhi
+      integer :: nR,nTheta,nPhi
       real(cp) :: bf_spat(nlat_padded,n_phi_max)
       real(cp) :: eta_fac, a_force, b_force
 

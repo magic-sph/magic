@@ -15,7 +15,8 @@ module updateWP_mod
    use physical_parameters, only: kbotv, ktopv, ra, BuoFac, ChemFac,   &
        &                          ViscHeatFac, ThExpNb, ktopp
    use special, only: ellip_fac_cmb, ellip_fac_icb, tide_ddisp20, tide_ddisp22, &
-       &              l_vr_cmb, l_vr_icb, l2_h2_ratio
+       &              l_vr_cmb, l_vr_icb, l2_h2_ratio, wbc20, wbc2_20,          &
+       &              wbc22, wbc2_22, wbc22_icb, wbc2_22_icb
    use num_param, only: dct_counter, solve_counter
    use init_fields, only: omegaOsz_ma1, tShift_ma1, omegaOsz_ic1, tShift_ic1
    use blocking, only: lo_sub_map, lo_map, llm, ulm, st_map
@@ -58,19 +59,12 @@ module updateWP_mod
    complex(cp), public, allocatable :: w_ghost(:,:), p0_ghost(:)
    real(cp), allocatable :: wbc2_fac_cmb(:), wbc2_fac_icb(:) ! Ghost r.h.s. factors (FD, before LU)
 
-   !-- Boundary values due to the prescribed motion of the boundaries: only the
-   !-- (l=2,m=0) and (l=2,m=2) modes are forced
-   real(cp), public :: wbc20=0.0_cp, wbc2_20=0.0_cp  ! W and r.h.s. of the second b.c. on W at the CMB, (2,0)
-   complex(cp), public :: wbc22=zero, wbc2_22=zero   ! W and r.h.s. of the second b.c. on W at the CMB, (2,2)
-   complex(cp), public :: wbc22_icb=zero             ! W at the ICB (ellipticity)
-   complex(cp), public :: wbc2_22_icb=zero           ! r.h.s. of the second b.c. on W at the ICB
    integer :: maxThreads, size_rhs1
-   integer :: l2m0, l2m2 ! lo_map positions of (2,0) and (2,2) on this rank
+   !integer :: l2m0, l2m2 ! lo_map positions of (2,0) and (2,2) on this rank
 
    public :: initialize_updateWP, finalize_updateWP, updateWP, assemble_pol,       &
    &         finish_exp_pol, get_pol_rhs_imp, finish_exp_pol_Rdist, fill_ghosts_W, &
-   &         prepareW_FD, updateW_FD, get_pol_rhs_imp_ghost, assemble_pol_Rloc,    &
-   &         update_wbc
+   &         prepareW_FD, updateW_FD, get_pol_rhs_imp_ghost, assemble_pol_Rloc
 
 contains
 
@@ -89,10 +83,10 @@ contains
       integer :: ll, n_bands
 
       !-- Positions of the forced modes (2,0) and (2,2) on this rank (-1 if absent)
-      l2m0=lo_map%lm2(2,0)
-      l2m2=lo_map%lm2(2,2)
-      if ( l2m0 < llm .or. l2m0 > ulm ) l2m0=-1
-      if ( l2m2 < llm .or. l2m2 > ulm ) l2m2=-1
+      !l2m0=lo_map%lm2(2,0)
+      !l2m2=lo_map%lm2(2,2)
+      !if ( l2m0 < llm .or. l2m0 > ulm ) l2m0=-1
+      !if ( l2m2 < llm .or. l2m2 > ulm ) l2m2=-1
 
       if ( .not. l_parallel_solve ) then
          nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
@@ -669,8 +663,10 @@ contains
       integer :: nR, lm_start, lm_stop, lm, l, lm00
       integer :: l2m0, l2m2
 
-      l2m0=st_map%lm2(2,0)
-      l2m2=st_map%lm2(2,2)
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         l2m0=st_map%lm2(2,0)
+         l2m2=st_map%lm2(2,2)
+      end if
 
       !-- LU factorisation of the matrix if needed
       if ( .not. lWPmat(1) ) then
@@ -719,11 +715,13 @@ contains
             w_ghost(lm,nR-2)=zero
          end do
          !-- Prescribed motion of the boundary
-         if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
-            w_ghost(l2m0,nR)=w_ghost(l2m0,nR)+wbc20
-         end if
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22
+         if ( l_vr_cmb ) then
+            if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+               w_ghost(l2m0,nR)=w_ghost(l2m0,nR)+wbc20
+            end if
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22
+            end if
          end if
       end if
 
@@ -737,23 +735,30 @@ contains
             w_ghost(lm,nR+2)=zero
          end do
          !-- Prescribed motion of the boundary
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22_icb
+         if ( l_vr_icb ) then
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22_icb
+            end if
          end if
       end if
 
       !-- Second b.c.: the ghost points have been eliminated in wMat_FD
-      if ( nRstart <= 2 .and. nRstop >= 2 ) then
-         if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
-            w_ghost(l2m0,2)=w_ghost(l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
-         end if
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            w_ghost(l2m2,2)=w_ghost(l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
+      if ( l_vr_cmb ) then
+         if ( nRstart <= 2 .and. nRstop >= 2 ) then
+            if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+               w_ghost(l2m0,2)=w_ghost(l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
+            end if
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,2)=w_ghost(l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
+            end if
          end if
       end if
-      if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+wbc2_fac_icb(2)*wbc2_22_icb
+      if ( l_vr_icb ) then
+         if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+wbc2_fac_icb(2)*&
+               &                       wbc2_22_icb
+            end if
          end if
       end if
       !$omp end parallel
@@ -771,7 +776,7 @@ contains
 
       !-- Local variables
       integer :: lm, l, lm_start, lm_stop, l2m2, l2m0
-      real(cp) :: c_in, c_bc, c_rhs
+      real(cp) :: dr
 
       l2m2=st_map%lm2(2,2)
       l2m0=st_map%lm2(2,0)
@@ -785,42 +790,47 @@ contains
          end if
       end if
 
-      !$omp parallel default(shared) private(lm_start, lm_stop, l, lm, c_in, c_bc, c_rhs)
+      !$omp parallel default(shared) private(lm_start, lm_stop, l, lm)
       lm_start=1; lm_stop=lm_max
       call get_openmp_blocks(lm_start,lm_stop)
       !$omp barrier
 
       !-- Upper boundary
+      dr = r(2)-r(1)
       if ( nRstart == n_r_cmb ) then ! Rank with n_r_mcb
          do lm=lm_start,lm_stop
-            l=st_map%lm2l(lm)
-            call get_ghost_coeffs(n_r_cmb, l, c_in, c_bc, c_rhs)
-            wg(lm,nRstart-1)=c_in*wg(lm,nRstart+1)+c_bc*wg(lm,nRstart)
+            if ( ktopv == 1 ) then  ! Stress-free
+               wg(lm,nRstart-1)=-(one-half*(two*or1(1)+beta(1))*dr)/ &
+               &                 (one+half*(two*or1(1)+beta(1))*dr) * wg(lm,nRstart+1)
+            else ! Rigid boundary condition
+               wg(lm,nRstart-1)=wg(lm,nRstart+1) ! dw=0
+            end if
             wg(lm,nRstart-2)=zero
          end do
-         !-- Prescribed motion of the boundary
-         call get_ghost_coeffs(n_r_cmb, 2, c_in, c_bc, c_rhs)
-         if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
-            wg(l2m0,nRstart-1)=wg(l2m0,nRstart-1)+c_rhs*wbc2_20
-         end if
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            wg(l2m2,nRstart-1)=wg(l2m2,nRstart-1)+c_rhs*wbc2_22
-         end if
       end if
 
       !-- Lower boundary
+      dr = r(n_r_max)-r(n_r_max-1)
       if ( nRstop == n_r_icb ) then
          do lm=lm_start,lm_stop
-            l=st_map%lm2l(lm)
-            call get_ghost_coeffs(n_r_icb, l, c_in, c_bc, c_rhs)
-            wg(lm,nRstop+1)=c_in*wg(lm,nRstop-1)+c_bc*wg(lm,nRstop)
+            if ( l_full_sphere ) then
+               l=st_map%lm2l(lm)
+               if ( l == 1 ) then
+                  wg(lm,nRstop+1)=wg(lm,nRstop-1) ! dw=0
+               else
+                  wg(lm,nRstop+1)=-wg(lm,nRstop-1) ! ddw=0
+               end if
+            else
+               if ( kbotv == 1 ) then ! Stress-free
+                  wg(lm,nRstop+1)=-(one+half*(two*or1(n_r_max)+beta(n_r_max))*dr)/ &
+                  &                (one-half*(two*or1(n_r_max)+beta(n_r_max))*dr) *&
+                  &                wg(lm,nRstop-1)
+               else
+                  wg(lm,nRstop+1)=wg(lm,nRstop-1) ! dw=0
+               end if
+            end if
             wg(lm,nRstop+2)=zero
          end do
-         !-- Prescribed motion of the boundary
-         call get_ghost_coeffs(n_r_icb, 2, c_in, c_bc, c_rhs)
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            wg(l2m2,nRstop+1)=wg(l2m2,nRstop+1)+c_rhs*wbc2_22_icb
-         end if
       end if
       !$omp end parallel
 
@@ -1801,8 +1811,8 @@ contains
             fac_top=-two*or1(1)-beta(1)
             fac_bot=-two*or1(n_r_max)-beta(n_r_max)
             do m1=0,2,2
-               lm=l2m0
-               if ( m1 == 2 ) lm=l2m2
+               lm=lo_map%lm2(2,0)
+               if ( m1 == 2 ) lm=lo_map%lm2(2,2)
                if ( lm < start_lm .or. lm > stop_lm ) cycle
                if ( m1 == 0 ) then
                   w(lm,1)=w(lm,1)+wbc20
@@ -1948,10 +1958,15 @@ contains
 
       !-- Local variables
       integer :: nlm_block, start_lm, stop_lm, req, tag, lms_block
-      integer :: n_r, lm, l
+      integer :: n_r, lm, l, l2m0, l2m2
       complex(cp) :: work_Rloc(lm_max, nRstart:nRstop)
       complex(cp) :: work_ghost(lm_max, nRstart-1:nRstop+1)
       integer :: array_of_requests(4*nblocks)
+
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         l2m0=st_map%lm2(2,0)
+         l2m2=st_map%lm2(2,2)
+      end if
 
       !-- LU factorisation of the matrix if needed
       if ( .not. l_ellMat(1) ) then
@@ -2533,7 +2548,7 @@ contains
 
       !-- local variables:
       integer :: nR, l
-      real(cp) :: dLh, c_in, c_bc, c_rhs
+      real(cp) :: dLh, dr, fac
 
       !----- Bulk points (first and last lines always set for non-penetration condition)
       !$omp parallel default(shared) private(nR,l,dLh,c_in,c_bc,c_rhs)
@@ -2618,16 +2633,35 @@ contains
          wMat%up1(l,n_r_max) =0.0_cp
          wMat%up2(l,n_r_max) =0.0_cp
 
-         !-- Second part of B.C.: eliminate the ghost points
-         call get_ghost_coeffs(n_r_cmb, l, c_in, c_bc, c_rhs)
-         wMat%diag(l,2)=wMat%diag(l,2)+c_in*wMat%low2(l,2)
-         wMat%low1(l,2)=wMat%low1(l,2)+c_bc*wMat%low2(l,2)
-         wbc2_fac_cmb(l)=-c_rhs*wMat%low2(l,2)
+         !-- Second part of B.C.
+         if ( ktopv == 1 ) then ! free slip
+            dr=r(2)-r(1)
+            fac=(one-half*(two*or1(1)+beta(1))*dr)/(one+half*(two*or1(1)+beta(1))*dr)
+            wMat%diag(l,2)=wMat%diag(l,2)-fac*wMat%low2(l,2)
+            wMat%low1(l,2)=wMat%low1(l,2)+two/(one+half*(two*or1(1)+beta(1))*dr)*&
+            &              wMat%low2(l,2)
+         else ! No slip
+            wMat%diag(l,2)=wMat%diag(l,2)+wMat%low2(l,2)
+         end if
 
-         call get_ghost_coeffs(n_r_icb, l, c_in, c_bc, c_rhs)
-         wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+c_in*wMat%up2(l,n_r_max-1)
-         wMat%up1(l,n_r_max-1) =wMat%up1(l,n_r_max-1)+c_bc*wMat%up2(l,n_r_max-1)
-         wbc2_fac_icb(l)=-c_rhs*wMat%up2(l,n_r_max-1)
+         if ( l_full_sphere ) then
+            if ( l== 1 ) then ! dw=0
+               wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
+            else ! ddw=0
+               wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-wMat%up2(l,n_r_max-1)
+            end if
+         else
+            if ( kbotv == 1 ) then ! free-slip
+               dr=r(n_r_max)-r(n_r_max-1)
+               fac=(one+half*(two*or1(n_r_max)+beta(n_r_max))*dr)/ &
+               &   (one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-fac*wMat%up2(l,n_r_max-1)
+               wMat%up1(l,n_r_max-1)=wMat%up1(l,n_r_max-1)+two*wMat%up2(l,n_r_max-1) &
+               &                     /(one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+            else ! no slip
+               wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
+            end if
+         end if
       end do ! Loop over \ell
       !$omp end do
       !$omp end parallel
@@ -2769,94 +2803,5 @@ contains
       call pMat%prepare_mat()
 
    end subroutine get_p0Mat_Rdist
-!-----------------------------------------------------------------------------
-   subroutine update_wbc(time)
-      !
-      ! Prescribed motion of the boundaries (ellipticity, tides) at a given
-      ! time: W and the r.h.s. of the second b.c. on W.
-      ! It is called once per stage.
-      !
-
-      !-- Input variable:
-      real(cp), intent(in) :: time
-
-      !-- Local variables:
-      real(cp) :: wtide20
-      complex(cp) :: wtide22
-
-      !-- Only the (l=2,m=0) and (l=2,m=2) modes are forced
-      if ( l_vr_cmb ) then
-         !-- W = r_cmb^2/l(l+1) d/dt(tidal displacement)
-         wtide20=r_cmb**2/6.0_cp*tide_ddisp20
-         wtide22=r_cmb**2/6.0_cp*tide_ddisp22
-         wbc20=wtide20
-         wbc22=wtide22+ellip_fac_cmb*                                &
-         &          cmplx(cos(omegaOsz_ma1*(time+tShift_ma1)),       &
-         &                sin(omegaOsz_ma1*(time+tShift_ma1)), cp)
-         if ( ktopv == 1 ) then
-            !-- Stress-free: l(l+1)/r^2*W term on the r.h.s.
-            wbc2_20=-6.0_cp*or2(n_r_cmb)*wbc20
-            wbc2_22=-6.0_cp*or2(n_r_cmb)*wbc22
-         else
-            wbc2_20=6.0_cp*l2_h2_ratio/r_cmb*wtide20
-            wbc2_22=6.0_cp*l2_h2_ratio/r_cmb*wtide22
-         end if
-      end if
-
-      if ( l_vr_icb ) then
-         wbc22_icb=ellip_fac_icb*cmplx(cos(omegaOsz_ic1*(time+tShift_ic1)), &
-         &                             sin(omegaOsz_ic1*(time+tShift_ic1)), cp)
-         if ( kbotv == 1 ) wbc2_22_icb=-6.0_cp*or2(n_r_icb)*wbc22_icb
-      end if
-
-   end subroutine update_wbc
-!-----------------------------------------------------------------------------
-   subroutine get_ghost_coeffs(nR, l, c_in, c_bc, c_rhs)
-      !
-      ! Ghost point beyond the boundary nR from the second b.c. on W with
-      ! centred differences: w_ghost=c_in*w(inside)+c_bc*w(boundary)+c_rhs*wbc2
-      !
-
-      !-- Input variables:
-      integer, intent(in) :: nR ! n_r_cmb or n_r_icb
-      integer, intent(in) :: l
-
-      !-- Output variables:
-      real(cp), intent(out) :: c_in, c_bc, c_rhs
-
-      !-- Local variables:
-      real(cp) :: dr, h
-
-      if ( nR == n_r_cmb ) then
-         dr=r(2)-r(1)
-         if ( ktopv == 1 ) then ! Stress-free
-            h    =half*(two*or1(1)+beta(1))*dr
-            c_in =-(one-h)/(one+h)
-            c_bc =two/(one+h)
-            c_rhs=dr*dr/(one+h)
-         else ! No slip
-            c_in =one
-            c_bc =0.0_cp
-            c_rhs=-two*dr
-         end if
-      else
-         dr=r(n_r_max)-r(n_r_max-1)
-         if ( l_full_sphere .and. l /= 1 ) then ! ddw=0
-            c_in =-one
-            c_bc =two
-            c_rhs=dr*dr
-         else if ( kbotv == 1 .and. (.not. l_full_sphere) ) then ! Stress-free
-            h    =half*(two*or1(n_r_max)+beta(n_r_max))*dr
-            c_in =-(one+h)/(one-h)
-            c_bc =two/(one-h)
-            c_rhs=dr*dr/(one-h)
-         else ! No slip (dw=0 for l=1 in a full sphere)
-            c_in =one
-            c_bc =0.0_cp
-            c_rhs=two*dr
-         end if
-      end if
-
-   end subroutine get_ghost_coeffs
 !-----------------------------------------------------------------------------
 end module updateWP_mod

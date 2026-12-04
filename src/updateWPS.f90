@@ -19,8 +19,9 @@ module updateWPS_mod
    use physical_parameters, only: kbotv, ktopv, ktops, kbots, ra, opr, &
        &                          ViscHeatFac, ThExpNb, BuoFac,        &
        &                          CorFac, ktopp
-   use updateWP_mod, only: wbc20, wbc22, wbc2_20, wbc2_22, wbc22_icb, wbc2_22_icb
-   use special, only: l_vr_cmb, l_vr_icb, tide_disp20, tide_disp22
+   use special, only: l_vr_cmb, l_vr_icb, tide_disp20, tide_disp22,             &
+       &              l_vr_cmb, l_vr_icb, l2_h2_ratio, wbc20, wbc2_20,          &
+       &              wbc22, wbc2_22, wbc22_icb, wbc2_22_icb
    use num_param, only: dct_counter, solve_counter
    use init_fields, only: tops, bots
    use blocking, only: lo_sub_map, lo_map, llm, ulm, st_map

@@ -9,6 +9,9 @@ module special
    use constants, only: zero, pi, half, ci, two
    use useful, only: logWrite
    use truncation, only: l_axi
+   use radial_functions, only: r_cmb, or2
+   use radial_data, only: n_r_icb, n_r_cmb
+   use physical_parameters, only: ktopv, kbotv
 
    implicit none
 
@@ -63,11 +66,18 @@ module special
    real(cp), public :: tide_ddisp20=0.0_cp   ! Radial velocity, (2,0)
    complex(cp), public :: tide_ddisp22=zero ! Radial velocity, (2,2)
 
+   !-- Boundary values due to the prescribed motion of the boundaries: only the
+   !-- (l=2,m=0) and (l=2,m=2) modes are forced
+   real(cp), public :: wbc20=0.0_cp, wbc2_20=0.0_cp  ! W and r.h.s. of the second b.c. on W at the CMB, (2,0)
+   complex(cp), public :: wbc22=zero, wbc2_22=zero   ! W and r.h.s. of the second b.c. on W at the CMB, (2,2)
+   complex(cp), public :: wbc22_icb=zero             ! W at the ICB (ellipticity)
+   complex(cp), public :: wbc2_22_icb=zero           ! r.h.s. of the second b.c. on W at the ICB
+
    logical, public  :: l_vr_cmb    ! Radial flow BCs at CMB
    logical, public  :: l_vr_icb    ! Radial flow BCs at ICB
    real(cp), public :: ampForce           ! Amplitude of external body force
 
-   public :: get_tide, get_tidal_components
+   public :: get_tide, get_tidal_components, update_wbc
 
 contains
 
@@ -176,4 +186,48 @@ contains
 
    end subroutine get_tide
 !------------------------------------------------------------------------------
+   subroutine update_wbc(time, omOsz_ic, tShift_ic, omOsz_ma, tShift_ma)
+      !
+      ! Prescribed motion of the boundaries (ellipticity, tides) at a given
+      ! time: W and the r.h.s. of the second b.c. on W.
+      ! It is called once per stage.
+      !
+
+      !-- Input variables:
+      real(cp), intent(in) :: time
+      real(cp), intent(in) :: tShift_ic
+      real(cp), intent(in) :: omOsz_ma
+      real(cp), intent(in) :: tShift_ma
+      real(cp), intent(in) :: omOsz_ic
+
+      !-- Local variables:
+      real(cp) :: wtide20
+      complex(cp) :: wtide22
+
+      !-- Only the (l=2,m=0) and (l=2,m=2) modes are forced
+      if ( l_vr_cmb ) then
+         !-- W = r_cmb^2/l(l+1) d/dt(tidal displacement)
+         wtide20=r_cmb**2/6.0_cp*tide_ddisp20
+         wtide22=r_cmb**2/6.0_cp*tide_ddisp22
+         wbc20=wtide20
+         wbc22=wtide22+ellip_fac_cmb*cmplx(cos(omOsz_ma*(time+tShift_ma)), &
+         &                                 sin(omOsz_ma*(time+tShift_ma)), cp)
+         if ( ktopv == 1 ) then
+            !-- Stress-free: l(l+1)/r^2*W term on the r.h.s.
+            wbc2_20=-6.0_cp*or2(n_r_cmb)*wbc20
+            wbc2_22=-6.0_cp*or2(n_r_cmb)*wbc22
+         else
+            wbc2_20=6.0_cp*l2_h2_ratio/r_cmb*wtide20
+            wbc2_22=6.0_cp*l2_h2_ratio/r_cmb*wtide22
+         end if
+      end if
+
+      if ( l_vr_icb ) then
+         wbc22_icb=ellip_fac_icb*cmplx(cos(omOsz_ic*(time+tShift_ic)), &
+         &                             sin(omOsz_ic*(time+tShift_ic)), cp)
+         if ( kbotv == 1 ) wbc2_22_icb=-6.0_cp*or2(n_r_icb)*wbc22_icb
+      end if
+
+   end subroutine update_wbc
+!-----------------------------------------------------------------------------
 end module special

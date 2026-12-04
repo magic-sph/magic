@@ -18,7 +18,8 @@ module start_fields
        &                          ktopv, kbotv, LFfac, imagcon, ThExpNb, &
        &                          ViscHeatFac, impXi, ktops
    use num_param, only: dtMax, alpha
-   use special, only: lGrenoble, ampForce, l_vr_cmb, l_vr_icb, h_tide, get_tide
+   use special, only: lGrenoble, ampForce, l_vr_cmb, l_vr_icb, h_tide, &
+       &              get_tide, update_wbc
    use output_data, only: log_file, n_log_file
    use blocking, only: lo_map, llm, ulm, ulmMag, llmMag
    use logic, only: l_conv, l_mag, l_cond_ic, l_heat, l_SRMA, l_SRIC,    &
@@ -29,7 +30,9 @@ module start_fields
    use init_fields, only: l_start_file, init_s1, init_b1, tops, pt_cond,  &
        &                  initV, initS, initB, initXi, ps_cond,           &
        &                  start_file, init_xi1, topxi, xi_cond, omega_ic1,&
-       &                  omega_ma1, initPhi, init_phi, initF
+       &                  omega_ma1, initPhi, init_phi, initF, tShift_ma1,&
+       &                  omegaOsz_ma1, omegaOsz_ic1, tShift_ic1
+
    use fields ! The entire module is required
    use fieldsLast ! The entire module is required
    use timing, only: timer_type
@@ -43,7 +46,7 @@ module start_fields
 #endif
    use updateWPS_mod, only: get_single_rhs_imp
    use updateWP_mod, only: get_pol_rhs_imp, get_pol_rhs_imp_ghost, w_ghost, &
-       &                   fill_ghosts_W, p0_ghost, update_wbc
+       &                   fill_ghosts_W, p0_ghost
    use updateS_mod, only: get_entropy_rhs_imp, get_entropy_rhs_imp_ghost, s_ghost, &
        &                  fill_ghosts_S
    use updateXI_mod, only: get_comp_rhs_imp, get_comp_rhs_imp_ghost, xi_ghost, &
@@ -366,7 +369,9 @@ contains
 
       !----- Boundary values at the starting time
       if ( abs(h_tide) > 0.0_cp ) call get_tide(time)
-      if ( l_vr_cmb .or. l_vr_icb ) call update_wbc(time)
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         call update_wbc(time, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, tShift_ma1)
+      end if
 
       !----- Assemble initial implicit terms
       if ( l_chemical_conv ) then

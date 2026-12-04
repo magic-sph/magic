@@ -33,11 +33,13 @@ module step_time_mod
        &            l_packed_transp, l_rot_ic, l_rot_ma, l_cond_ma,    &
        &            l_parallel_solve, l_mag_par_solve, l_phase_field,  &
        &            l_onset, l_geosMovie, l_phaseMovie, l_dtphaseMovie
-   use init_fields, only: omega_ic1, omega_ma1
+   use init_fields, only: omega_ic1, omega_ma1, omegaOsz_ma1, tShift_ma1, &
+       &                  omegaOsz_ic1, tShift_ic1
    use radialLoop, only: radialLoopG
    use LMLoop_mod, only: LMLoop, finish_explicit_assembly, assemble_stage, &
        &                 finish_explicit_assembly_Rdist, LMLoop_Rdist,     &
        &                 assemble_stage_Rdist
+   use special, only: update_wbc
    use signals_mod, only: initialize_signals, check_signals
    use graphOut_mod, only: open_graph_file, close_graph_file
    use output_data, only: tag, n_graph_step, n_graphs, dt_graph, t_graph, &
@@ -55,7 +57,7 @@ module step_time_mod
    use updateB_mod, only: get_mag_rhs_imp, get_mag_ic_rhs_imp, b_ghost, aj_ghost, &
        &                  get_mag_rhs_imp_ghost, fill_ghosts_B
    use updateWP_mod, only: get_pol_rhs_imp, get_pol_rhs_imp_ghost, w_ghost, &
-       &                   fill_ghosts_W, p0_ghost, update_wbc
+       &                   fill_ghosts_W, p0_ghost
    use updateWPS_mod, only: get_single_rhs_imp
    use updateS_mod, only: get_entropy_rhs_imp, get_entropy_rhs_imp_ghost, s_ghost, &
        &                  fill_ghosts_S
@@ -744,7 +746,10 @@ contains
             !-- Boundary values for this stage (they still hold their values at
             !-- timeLast for start_from_another_scheme above)
             if ( abs(h_tide) > 0.0_cp ) call get_tide(timeStage)
-            if ( l_vr_cmb .or. l_vr_icb ) call update_wbc(timeStage)
+            if ( l_vr_cmb .or. l_vr_icb ) then
+               call update_wbc(timeStage, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, &
+                    &          tShift_ma1)
+            end if
 
             !---------------
             !-- LM Loop (update routines)
@@ -781,7 +786,10 @@ contains
          !----------------------------
          if ( tscheme%l_assembly ) then
             if ( abs(h_tide) > 0.0_cp ) call get_tide(time)
-            if ( l_vr_cmb .or. l_vr_icb ) call update_wbc(time)
+            if ( l_vr_cmb .or. l_vr_icb ) then
+               call update_wbc(timeStage, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, &
+                    &          tShift_ma1)
+            end if
             if ( l_parallel_solve ) then
                call assemble_stage_Rdist(time, omega_ic, omega_ic1, omega_ma, omega_ma1,&
                     &                    dwdt, dzdt, dpdt, dsdt, dxidt, dphidt, dbdt,   &
