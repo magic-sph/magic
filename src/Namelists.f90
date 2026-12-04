@@ -764,7 +764,8 @@ contains
       !-- The tidal displacement of the outer boundary is corrected for in the
       !-- entropy b.c., the motion due to the ellipticity is not, hence a fixed
       !-- value is needed.
-      if ( (ellipticity_cmb /= 0.0_cp .and. ktops /= 1) .or. (l_vr_icb .and. kbots /= 1) ) then
+      if ( (ellipticity_cmb /= 0.0_cp .and. ktops /= 1) .or. &
+         & (l_vr_icb .and. kbots /= 1) ) then
          call abortRun('! Ellipticity of the boundaries not yet implemented for ktops /=1 and kbots /= 1')
       end if
 
