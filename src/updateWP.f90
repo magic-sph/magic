@@ -66,7 +66,6 @@ module updateWP_mod
    complex(cp), public :: wbc2_22_icb=zero           ! r.h.s. of the second b.c. on W at the ICB
    integer :: maxThreads, size_rhs1
    integer :: l2m0, l2m2 ! lo_map positions of (2,0) and (2,2) on this rank
-   integer :: st_l2m0, st_l2m2 ! st_map positions of (2,0) and (2,2)
 
    public :: initialize_updateWP, finalize_updateWP, updateWP, assemble_pol,       &
    &         finish_exp_pol, get_pol_rhs_imp, finish_exp_pol_Rdist, fill_ghosts_W, &
@@ -94,8 +93,6 @@ contains
       l2m2=lo_map%lm2(2,2)
       if ( l2m0 < llm .or. l2m0 > ulm ) l2m0=-1
       if ( l2m2 < llm .or. l2m2 > ulm ) l2m2=-1
-      st_l2m0=st_map%lm2(2,0)
-      st_l2m2=st_map%lm2(2,2)
 
       if ( .not. l_parallel_solve ) then
          nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
@@ -670,6 +667,10 @@ contains
 
       !-- Local variables
       integer :: nR, lm_start, lm_stop, lm, l, lm00
+      integer :: l2m0, l2m2
+
+      l2m0=st_map%lm2(2,0)
+      l2m2=st_map%lm2(2,2)
 
       !-- LU factorisation of the matrix if needed
       if ( .not. lWPmat(1) ) then
@@ -718,11 +719,11 @@ contains
             w_ghost(lm,nR-2)=zero
          end do
          !-- Prescribed motion of the boundary
-         if ( st_l2m0 >= lm_start .and. st_l2m0 <= lm_stop ) then
-            w_ghost(st_l2m0,nR)=w_ghost(st_l2m0,nR)+wbc20
+         if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+            w_ghost(l2m0,nR)=w_ghost(l2m0,nR)+wbc20
          end if
-         if ( st_l2m2 >= lm_start .and. st_l2m2 <= lm_stop ) then
-            w_ghost(st_l2m2,nR)=w_ghost(st_l2m2,nR)+wbc22
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22
          end if
       end if
 
@@ -736,23 +737,23 @@ contains
             w_ghost(lm,nR+2)=zero
          end do
          !-- Prescribed motion of the boundary
-         if ( st_l2m2 >= lm_start .and. st_l2m2 <= lm_stop ) then
-            w_ghost(st_l2m2,nR)=w_ghost(st_l2m2,nR)+wbc22_icb
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22_icb
          end if
       end if
 
       !-- Second b.c.: the ghost points have been eliminated in wMat_FD
       if ( nRstart <= 2 .and. nRstop >= 2 ) then
-         if ( st_l2m0 >= lm_start .and. st_l2m0 <= lm_stop ) then
-            w_ghost(st_l2m0,2)=w_ghost(st_l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
+         if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+            w_ghost(l2m0,2)=w_ghost(l2m0,2)+wbc2_fac_cmb(2)*wbc2_20
          end if
-         if ( st_l2m2 >= lm_start .and. st_l2m2 <= lm_stop ) then
-            w_ghost(st_l2m2,2)=w_ghost(st_l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            w_ghost(l2m2,2)=w_ghost(l2m2,2)+wbc2_fac_cmb(2)*wbc2_22
          end if
       end if
       if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
-         if ( st_l2m2 >= lm_start .and. st_l2m2 <= lm_stop ) then
-            w_ghost(st_l2m2,n_r_max-1)=w_ghost(st_l2m2,n_r_max-1)+wbc2_fac_icb(2)*wbc2_22_icb
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+wbc2_fac_icb(2)*wbc2_22_icb
          end if
       end if
       !$omp end parallel
@@ -769,8 +770,11 @@ contains
       complex(cp), intent(inout) :: wg(lm_max, nRstart-2:nRstop+2)
 
       !-- Local variables
-      integer :: lm, l, lm_start, lm_stop
+      integer :: lm, l, lm_start, lm_stop, l2m2, l2m0
       real(cp) :: c_in, c_bc, c_rhs
+
+      l2m2=st_map%lm2(2,2)
+      l2m0=st_map%lm2(2,0)
 
       if ( lPressNext ) then
          if ( nRstart == n_r_cmb ) then
@@ -796,11 +800,11 @@ contains
          end do
          !-- Prescribed motion of the boundary
          call get_ghost_coeffs(n_r_cmb, 2, c_in, c_bc, c_rhs)
-         if ( st_l2m0 >= lm_start .and. st_l2m0 <= lm_stop ) then
-            wg(st_l2m0,nRstart-1)=wg(st_l2m0,nRstart-1)+c_rhs*wbc2_20
+         if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+            wg(l2m0,nRstart-1)=wg(l2m0,nRstart-1)+c_rhs*wbc2_20
          end if
-         if ( st_l2m2 >= lm_start .and. st_l2m2 <= lm_stop ) then
-            wg(st_l2m2,nRstart-1)=wg(st_l2m2,nRstart-1)+c_rhs*wbc2_22
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            wg(l2m2,nRstart-1)=wg(l2m2,nRstart-1)+c_rhs*wbc2_22
          end if
       end if
 
@@ -814,8 +818,8 @@ contains
          end do
          !-- Prescribed motion of the boundary
          call get_ghost_coeffs(n_r_icb, 2, c_in, c_bc, c_rhs)
-         if ( st_l2m2 >= lm_start .and. st_l2m2 <= lm_stop ) then
-            wg(st_l2m2,nRstop+1)=wg(st_l2m2,nRstop+1)+c_rhs*wbc2_22_icb
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            wg(l2m2,nRstop+1)=wg(l2m2,nRstop+1)+c_rhs*wbc2_22_icb
          end if
       end if
       !$omp end parallel
@@ -1973,19 +1977,23 @@ contains
          do lm=start_lm,stop_lm
             work_Rloc(lm,n_r_cmb)=zero
          end do
-         if ( st_l2m0 >= start_lm .and. st_l2m0 <= stop_lm ) then
-            work_Rloc(st_l2m0,n_r_cmb)=work_Rloc(st_l2m0,n_r_cmb)+wbc20
-         end if
-         if ( st_l2m2 >= start_lm .and. st_l2m2 <= stop_lm ) then
-            work_Rloc(st_l2m2,n_r_cmb)=work_Rloc(st_l2m2,n_r_cmb)+wbc22
+         if ( l_vr_cmb ) then
+            if ( l2m0 >= start_lm .and. l2m0 <= stop_lm ) then
+               work_Rloc(l2m0,n_r_cmb)=work_Rloc(l2m0,n_r_cmb)+wbc20
+            end if
+            if ( l2m2 >= start_lm .and. l2m2 <= stop_lm ) then
+               work_Rloc(l2m2,n_r_cmb)=work_Rloc(l2m2,n_r_cmb)+wbc22
+            end if
          end if
       end if
       if ( nRstop==n_r_icb ) then
          do lm=start_lm,stop_lm
             work_Rloc(lm,n_r_icb)=zero
          end do
-         if ( st_l2m2 >= start_lm .and. st_l2m2 <= stop_lm ) then
-            work_Rloc(st_l2m2,n_r_icb)=work_Rloc(st_l2m2,n_r_icb)+wbc22_icb
+         if ( l_vr_icb ) then
+            if ( l2m2 >= start_lm .and. l2m2 <= stop_lm ) then
+               work_Rloc(l2m2,n_r_icb)=work_Rloc(l2m2,n_r_icb)+wbc22_icb
+            end if
          end if
       end if
 
