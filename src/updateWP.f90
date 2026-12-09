@@ -78,12 +78,6 @@ contains
       integer, pointer :: nLMBs2(:)
       integer :: ll, n_bands
 
-      !-- Positions of the forced modes (2,0) and (2,2) on this rank (-1 if absent)
-      !l2m0=lo_map%lm2(2,0)
-      !l2m2=lo_map%lm2(2,2)
-      !if ( l2m0 < llm .or. l2m0 > ulm ) l2m0=-1
-      !if ( l2m2 < llm .or. l2m2 > ulm ) l2m2=-1
-
       if ( .not. l_parallel_solve ) then
          nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
 
