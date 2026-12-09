@@ -14,7 +14,7 @@ module updateZ_mod
    use radial_data, only: n_r_cmb, n_r_icb, nRstart, nRstop
    use radial_functions, only: visc, or1, or2, rscheme_oc, dLvisc, beta, &
        &                       rho0, r_icb, r_cmb, r, beta, dbeta
-   use physical_parameters, only: kbotv, ktopv, prec_angle, po, oek,     &
+   use physical_parameters, only: kbotv, ktopv, prec_angle, po, oek, prec_fac, &
        &                          gammatau_gravi
    use num_param, only: AMstart, dct_counter, solve_counter
    use torsional_oscillations, only: ddzASL
@@ -60,13 +60,12 @@ module updateZ_mod
    logical, public, allocatable :: lZmat(:)
    type(type_tri_par), public :: zMat_FD, z10Mat_FD
    complex(cp), public, allocatable :: z_ghost(:,:), z10_ghost(:)
-   complex(cp), public, protected :: prec_force=zero ! Poincare force acting on z(l=1,m=1)
 
    integer :: maxThreads
 
    public :: updateZ, initialize_updateZ, finalize_updateZ, get_tor_rhs_imp,  &
    &         assemble_tor, finish_exp_tor, updateZ_FD, get_tor_rhs_imp_ghost, &
-   &         prepareZ_FD, fill_ghosts_Z, assemble_tor_Rloc, update_prec_force
+   &         prepareZ_FD, fill_ghosts_Z, assemble_tor_Rloc
 
 contains
 
@@ -378,9 +377,10 @@ contains
                         rhs1(nR,2*lmB,threadid)  =aimag(work_LMloc(lm1,nR))
                         if ( l_precession .and. l1 == 1 .and. m1 == 1 ) then
                            rhs1(nR,2*lmB-1,threadid)=rhs1(nR,2*lmB-1,threadid)+ &
-                           &                         tscheme%wimp_lin(1)*real(prec_force)
-                           rhs1(nR,2*lmB,threadid)  =rhs1(nR,2*lmB,threadid)+   &
-                           &                         tscheme%wimp_lin(1)*aimag(prec_force)
+                           &                tscheme%wimp_lin(1)*prec_fac*sin(oek*time)
+
+                           rhs1(nR,2*lmB,threadid)  =rhs1(nR,2*lmB,threadid)-   &
+                           &                tscheme%wimp_lin(1)*prec_fac*cos(oek*time)
                         end if
 
                         if ( ampForce /= 0.0_cp ) then
@@ -539,7 +539,8 @@ contains
          l1m1=st_map%lm2(1,1)
          if ( l1m1 >= lm_start .and. l1m1 <= lm_stop ) then
             do nR=nRstart,nRstop
-               z_ghost(l1m1,nR)=z_ghost(l1m1,nR)+tscheme%wimp_lin(1)*prec_force
+               z_ghost(l1m1,nR)=z_ghost(l1m1,nR)+tscheme%wimp_lin(1)*prec_fac* &
+               &                cmplx(sin(oek*time),-cos(oek*time),cp)
             end do
          end if
       end if
@@ -932,7 +933,8 @@ contains
 
                dzdt%impl(lm,n_r,istage)=Dif
                if ( l_precession .and. l1==1 .and. m1==1 ) then
-                  dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_force
+                  dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_fac* &
+                  &                        cmplx(sin(oek*time),-cos(oek*time),cp)
                end if
                if ( ampForce /= 0.0_cp ) then
                   dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage) + &
@@ -1167,7 +1169,8 @@ contains
 
                dzdt%impl(lm,n_r,istage)=Dif
                if ( l_precession .and. l==1 .and. m==1 ) then
-                  dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_force
+                  dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_fac* &
+                  &                        cmplx(sin(oek*time),-cos(oek*time),cp)
                end if
             end do
          end do
@@ -2112,21 +2115,5 @@ contains
       call zMat%prepare_mat()
 
    end subroutine get_zMat_Rdist
-!-------------------------------------------------------------------------------
-   subroutine update_prec_force(time)
-      !
-      ! This subroutine updates the Poincare force due to precession. It only
-      ! acts on z(l=1,m=1) as d/dt(dLh*z/r**2) = prec_force. It is computed
-      ! once per time stage in step_time (and at initialisation) and then
-      ! reused by the time advance of z and by the power budget.
-      !
-
-      !-- Input variable:
-      real(cp), intent(in) :: time
-
-      prec_force=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)* &
-      &          cmplx(sin(oek*time),-cos(oek*time),kind=cp)
-
-   end subroutine update_prec_force
 !-------------------------------------------------------------------------------
 end module updateZ_mod

@@ -6,7 +6,7 @@
 /
 &control
  mode        =1,
- tag         ="test",
+ tag         ="potential_flow",
  n_time_steps=600,
  dtmax       =1.0D-3,
  courfac     =1.0D3,
@@ -37,7 +37,9 @@
  runid       ="Tides: potential flow",
 /
 &mantle
- amp_tide    =1.0d0,
- omega_tide  =1.0d1,
+ h_tide      =1.0d-1,
+ ecc_tide    =1.0d-2,
+ omega_orb   =1.0d1,
+ tide_comp   =201,221,223,
  l2_h2_ratio =0.5d0,
 /

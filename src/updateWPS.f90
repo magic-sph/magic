@@ -14,15 +14,15 @@ module updateWPS_mod
    use radial_functions, only: or1, or2, rho0, rgrav, r, visc, dLvisc,    &
        &                       rscheme_oc, beta, dbeta, dLkappa, dLtemp0, &
        &                       ddLtemp0, alpha0, dLalpha0, ddLalpha0,     &
-       &                       ogrun, kappa, orho1, dentropy0, temp0, l_R
-   use physical_parameters, only: kbotv, ktopv, ktops, kbots, ra, opr, &
-       &                          ViscHeatFac, ThExpNb, BuoFac,        &
+       &                       ogrun, kappa, orho1, dentropy0, temp0, l_R,&
+       &                       dscond_cmb
+   use physical_parameters, only: kbotv, ktopv, ktops, kbots, ra, opr,  &
+       &                          ViscHeatFac, ThExpNb, BuoFac,         &
        &                          CorFac, ktopp
-   use special, only: ellipticity_cmb, ellipticity_icb, ellip_fac_cmb, &
-       &              ellip_fac_icb
+   use special, only: tide_disp20, tide_disp22, l_vr_cmb, l_vr_icb, wbc20, &
+       &              wbc2_20, wbc22, wbc2_22, wbc22_icb, wbc2_22_icb
    use num_param, only: dct_counter, solve_counter
-   use init_fields, only: tops, bots, omegaOsz_ma1, tShift_ma1,        &
-       &                  omegaOsz_ic1, tShift_ic1
+   use init_fields, only: tops, bots
    use blocking, only: lo_sub_map, lo_map, llm, ulm, st_map
    use horizontal_data, only: hdif_V, hdif_S
    use logic, only: l_temperature_diff, l_RMS, l_full_sphere
@@ -105,7 +105,7 @@ contains
 
    end subroutine finalize_updateWPS
 !-----------------------------------------------------------------------------
-   subroutine updateWPS(time,w,dw,ddw,z10,dwdt,p,dp,dpdt,s,ds,dsdt,tscheme,lRmsNext)
+   subroutine updateWPS(w,dw,ddw,z10,dwdt,p,dp,dpdt,s,ds,dsdt,tscheme,lRmsNext)
       !
       !  updates the poloidal velocity potential w, the pressure p, the entropy
       !  and their radial derivatives.
@@ -115,7 +115,6 @@ contains
       class(type_tscheme), intent(in) :: tscheme
       real(cp),            intent(in) :: z10(n_r_max)
       logical,             intent(in) :: lRmsNext
-      real(cp),            intent(in) :: time
 
       !-- Output variables
       type(type_tarray), intent(inout) :: dwdt
@@ -223,8 +222,7 @@ contains
             do iChunk=1,nChunks
                !$omp task default(shared) &
                !$omp firstprivate(iChunk) &
-               !$omp private(lmB0,lm,lm1,m1,nR,n_r_out) &
-               !$omp private(threadid)
+               !$omp private(lmB0,lm,lm1,m1,nR,n_r_out,threadid)
 
 #ifdef WITHOMP
                threadid = omp_get_thread_num()
@@ -248,20 +246,39 @@ contains
                   rhs1(2*n_r_max+1,2*lm,threadid)  =aimag(tops(l1,m1))
                   rhs1(3*n_r_max,2*lm-1,threadid)  = real(bots(l1,m1))
                   rhs1(3*n_r_max,2*lm,threadid)    =aimag(bots(l1,m1))
-
-                  if ( l1 == 2 .and. m1 == 2 ) then
-                     if ( ellipticity_cmb /= 0.0_cp ) then
-                        rhs1(1,2*lm-1,threadid)=ellip_fac_cmb/real(l1*(l1+1),kind=cp) &
-                        &                       *cos(omegaOsz_ma1*(time+tShift_ma1))
-                        rhs1(1,2*lm,threadid)  =ellip_fac_cmb/real(l1*(l1+1),kind=cp) &
-                        &                       *sin(omegaOsz_ma1*(time+tShift_ma1))
+                  if ( l_vr_cmb ) then
+                     if ( l1 == 2 .and. m1 == 0 ) then
+                        rhs1(1,2*lm-1,threadid)        =rhs1(1,2*lm-1,threadid)+wbc20
+                        rhs1(n_r_max+1,2*lm-1,threadid)= &
+                        &       rhs1(n_r_max+1,2*lm-1,threadid)+wbc2_20
+                        rhs1(2*n_r_max+1,2*lm-1,threadid)= &
+                        &       rhs1(2*n_r_max+1,2*lm-1,threadid)-dscond_cmb*tide_disp20
                      end if
-
-                     if ( ellipticity_icb /= 0.0_cp ) then
-                        rhs1(n_r_max,2*lm-1,threadid)=ellip_fac_icb/real(l1*(l1+1),kind=cp) &
-                        &                             *cos(omegaOsz_ic1*(time+tShift_ic1))
-                        rhs1(n_r_max,2*lm,threadid)  =ellip_fac_icb/real(l1*(l1+1),kind=cp) &
-                        &                             *sin(omegaOsz_ic1*(time+tShift_ic1))
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)+ real(wbc22)
+                        rhs1(1,2*lm,threadid)  =rhs1(1,2*lm,threadid)+aimag(wbc22)
+                        rhs1(n_r_max+1,2*lm-1,threadid)=  &
+                        &       rhs1(n_r_max+1,2*lm-1,threadid)+ real(wbc2_22)
+                        rhs1(n_r_max+1,2*lm,threadid)  =  &
+                        &       rhs1(n_r_max+1,2*lm,threadid)+aimag(wbc2_22)
+                        rhs1(2*n_r_max+1,2*lm-1,threadid)=         &
+                        &       rhs1(2*n_r_max+1,2*lm-1,threadid)- &
+                        &                        dscond_cmb*real(tide_disp22)
+                        rhs1(2*n_r_max+1,2*lm,threadid)  =         &
+                        &       rhs1(2*n_r_max+1,2*lm,threadid)-   &
+                        &                   dscond_cmb*aimag(tide_disp22)
+                     end if
+                  end if
+                  if ( l_vr_icb ) then
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(n_r_max,2*lm-1,threadid)= &
+                        &         rhs1(n_r_max,2*lm-1,threadid)+ real(wbc22_icb)
+                        rhs1(n_r_max,2*lm,threadid)  = &
+                        &         rhs1(n_r_max,2*lm,threadid)  +aimag(wbc22_icb)
+                        rhs1(2*n_r_max,2*lm-1,threadid)= &
+                        &         rhs1(2*n_r_max,2*lm-1,threadid)+ real(wbc2_22_icb)
+                        rhs1(2*n_r_max,2*lm,threadid)  = &
+                        &         rhs1(2*n_r_max,2*lm,threadid)  +aimag(wbc2_22_icb)
                      end if
                   end if
 
@@ -279,7 +296,7 @@ contains
                   rhs1(:,2*lm,threadid)  =rhs1(:,2*lm,threadid)*wpsMat_fac(:,1,nLMB2)
                end do
 
-               call solve_mat(wpsMat(:,:,nLMB2),3*n_r_max,3*n_r_max,                &
+               call solve_mat(wpsMat(:,:,nLMB2),3*n_r_max,3*n_r_max,                   &
                     &         wpsPivot(:,nLMB2),rhs1(:,2*(lmB0+1)-1:2*(lm-1),threadid),&
                     &         2*(lm-1-lmB0))
 
@@ -296,7 +313,7 @@ contains
                         &                    rhs1(n_r_out,2*lm,threadid),cp)
                         p(lm1,n_r_out)=cmplx(rhs1(n_r_max+n_r_out,2*lm-1,threadid),&
                         &                    rhs1(n_r_max+n_r_out,2*lm,threadid),cp)
-                        s(lm1,n_r_out)=cmplx(rhs1(2*n_r_max+n_r_out,2*lm-1,  &
+                        s(lm1,n_r_out)=cmplx(rhs1(2*n_r_max+n_r_out,2*lm-1,   &
                         &                    threadid),rhs1(2*n_r_max+n_r_out,&
                         &                    2*lm,threadid),cp)
                      end do
@@ -442,6 +459,8 @@ contains
       integer :: n_r, lm, l1, m1, start_lm,stop_lm, lmStart_00
       integer :: n_r_top, n_r_bot
       real(cp) :: dL, fac_bot, fac_top
+      complex(cp) :: sbc_cmb ! Top boundary value of (l1,m1)
+      complex(cp) :: w2cmb, w2icb ! r.h.s. of the second b.c. on W
       integer, pointer :: lm2l(:), lm2m(:)
 
       lm2l(1:lm_max) => lo_map%lm2l
@@ -628,6 +647,76 @@ contains
             end do
             !$omp end do
          end if
+      end if
+
+      !-- Prescribed motion of the boundaries (tides, ellipticity): W and the
+      !-- second b.c. on W of the (l=2,m=0) and (l=2,m=2) modes
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         !$omp single
+         fac_top=-two*or1(1)-beta(1)
+         fac_bot=-two*or1(n_r_max)-beta(n_r_max)
+         do m1=0,2,2
+            lm=lo_map%lm2(2,2)
+            if ( m1 == 2 ) lm=lo_map%lm2(2,0)
+            if ( lm == -1 ) cycle ! Block for l_axi
+            sbc_cmb=tops(2,m1)
+            if ( m1 == 0 ) then
+               w(lm,1)=w(lm,1)+wbc20
+               w2cmb  =wbc2_20
+               w2icb  =zero
+               sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+            else
+               w(lm,1)      =w(lm,1)+wbc22
+               w(lm,n_r_max)=w(lm,n_r_max)+wbc22_icb
+               w2cmb        =wbc2_22
+               sbc_cmb      =sbc_cmb-dscond_cmb*tide_disp22
+               w2icb        =wbc2_22_icb
+            end if
+            if ( l_full_sphere ) then
+               if ( ktops == 1 ) then ! Fixed entropy at the outer boundary
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               end if
+
+               if ( ktopv == 1 ) then ! Stress-free
+                  call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, 0.0_cp, zero, dw(lm,:))
+               else
+                  call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, 0.0_cp, zero, dw(lm,:))
+               end if
+            else ! Spherical shell
+               if ( ktops==1 .and. kbots==1 ) then ! Dirichlet on both sides
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( ktops==1 .and. kbots /= 1 ) then ! Dirichlet: top and Neumann: bot   
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, one, 0.0_cp, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( kbots==1 .and. ktops /= 1 ) then ! Dirichlet: bot and Neumann: top
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( kbots /=1 .and. kbots /= 1 ) then ! Neumann on both sides
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, one, 0.0_cp, &
+                       &                   bots(l1,m1), s(lm,:))
+               end if
+
+               if ( ktopv /= 1 .and. kbotv /= 1 ) then ! Rigid at both boundaries
+                  call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, 0.0_cp, one, &
+                       &                   w2icb, dw(lm,:))
+               else if ( ktopv /= 1 .and. kbotv == 1 ) then ! Rigid top/Stress-free bottom
+                  call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, fac_bot, &
+                       &                   w2icb, dw(lm,:))
+               else if ( ktopv == 1 .and. kbotv /= 1 ) then ! Rigid bottom/Stress-free top
+                  call rscheme_oc%robin_bc(one, fac_top, w2cmb, 0.0_cp, one, &
+                       &                   w2icb, dw(lm,:))
+               else ! Stress-free at both boundaries
+                  call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, fac_bot, &
+                       &                   w2icb, dw(lm,:))
+               end if
+            end if
+         end do
+         !$omp end single
       end if
 
       !$omp single
@@ -1477,7 +1566,6 @@ contains
       do nR=1,2*n_r_max
          psMat(:,nR) = psMat(:,nR)*psMat_fac(nR,2)
       end do
-
 
       !---- LU decomposition:
       call prepare_mat(psMat,2*n_r_max,2*n_r_max,psPivot,info)

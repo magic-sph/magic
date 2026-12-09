@@ -31,7 +31,7 @@ import testRMSOutputs.unitTest
 import testGraphMovieOutputs.unitTest
 import testdtBMovieOutputs.unitTest
 import testTOGeosOutputs.unitTest
-import tides_potential_flow.unitTest
+import test_tides.unitTest
 
 __version__ = '1.0'
 
@@ -68,6 +68,9 @@ def getParser():
                         help='Specify the number of threads (hybrid version)')
     parser.add_argument('--mpicmd', action='store', dest='mpicmd', type=str,
                         default='mpirun', help='Specify the mpi executable')
+    parser.add_argument('--test', action='store', dest='tests', nargs='+',
+                        default=None,
+                        help='Run specific tests, overrides --level. Use "--test list" to list them.')
 
     return parser
 
@@ -154,8 +157,11 @@ def compile():
     cmd = 'make -j'
     print('  '+cmd)
     print('\n')
-    sp.call(cmd, shell=True, stdout=open(os.devnull, 'wb'),
-            stderr=open(os.devnull, 'wb'))
+    ret = sp.call(cmd, shell=True, stdout=open(os.devnull, 'wb'),
+                  stderr=open(os.devnull, 'wb'))
+    if ret != 0 or not os.path.exists('magic.exe'):
+        print('Compilation failed: run "make" in {} to see the errors'.format(os.getcwd()))
+        sys.exit(1)
 
 
 def get_env(args):
@@ -366,13 +372,46 @@ def getSuite(startdir, cmd, precision, args):
                                         'outputFileDiff',
                                         '{}/testdtBMovieOutputs'.format(startdir),
                                         execCmd=cmd))
-        # Tides: potential flow driven by the tidal motion of the boundary
-        suite.addTest(tides_potential_flow.unitTest.TidesTest('outputFileDiff',
-                                         '{}/tides_potential_flow'.format(startdir),
+        # Tides: potential flow
+        suite.addTest(test_tides.unitTest.TestTides('potentialFlow',
+                                         '{}/test_tides'.format(startdir),
                                          execCmd=cmd,
                                          precision=1e-5))
+        # Tides: synchronous (2,2,3) tide in a shell
+        suite.addTest(test_tides.unitTest.TestTides('outputFileDiff',
+                                         '{}/test_tides'.format(startdir),
+                                         execCmd=cmd,
+                                         precision=precision))
 
     return suite
+
+def testName(test):
+    """
+    Name of a test: its directory and its test method
+    """
+    return '{}:{}'.format(os.path.basename(test.dir), test._testMethodName)
+
+
+def selectTests(suite, names):
+    """
+    Keep the tests of the suite given by names (directory or directory:test)
+    """
+    tests = list(suite)
+    unknown = [name for name in names
+               if not any(testName(t) == name or
+                          testName(t).split(':')[0] == name for t in tests)]
+    if unknown:
+        print('Unknown test(s): {}'.format(', '.join(unknown)))
+        print('Use "--test list" to list the available tests')
+        sys.exit(1)
+
+    selected = unittest.TestSuite()
+    for t in tests:
+        if testName(t) in names or testName(t).split(':')[0] in names:
+            selected.addTest(t)
+
+    return selected
+
 
 def printLevelInfo():
 
@@ -418,6 +457,7 @@ def printLevelInfo():
         print("                    Test Graphic and Movie outputs                                 ")
         print("                    Test TO and Geos outputs                                       ")
         print("                    Test Tides: potential flow (lateral tidal motion)              ")
+        print("                    Test Tides: synchronous (2,2,3) tide in a shell                ")
         print("                                                                                   ")
 
 if __name__ == '__main__':
@@ -441,6 +481,15 @@ if __name__ == '__main__':
         printLevelInfo()
         sys.exit()
 
+    # Specific tests: build the whole suite and keep only those
+    if args.tests is not None:
+        args.test_level = -1
+        if args.tests == ['list']:
+            for t in getSuite(startdir, '', precision, args):
+                print('  {:45s} {}'.format(testName(t), t.description))
+            sys.exit()
+        selectTests(getSuite(startdir, '', precision, args), args.tests)
+
     # Run cmake
     print('1. cmake configuration')
     print('----------------------')
@@ -458,6 +507,8 @@ if __name__ == '__main__':
     print('3.   Auto-tests       ')
     print('----------------------')
     suite = getSuite(startdir, cmd, precision, args)
+    if args.tests is not None:
+        suite = selectTests(suite, args.tests)
     runner = unittest.TextTestRunner(verbosity=0)
     ret = not runner.run(suite).wasSuccessful()
 

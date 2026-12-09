@@ -128,7 +128,7 @@ contains
       if ( l_conv ) then
          call prepareZ_FD(0.0_cp, tscheme, dummy, omega_ma, omega_ic, dum_scal, &
               &           dum_scal, dum1, dum2)
-         call prepareW_FD(0.0_cp, tscheme, dummy, .false.)
+         call prepareW_FD(tscheme, dummy, .false.)
       end if
       if ( l_mag_par_solve ) call prepareB_FD(0.0_cp, tscheme, dummy, dummy)
 
@@ -224,7 +224,7 @@ contains
 
       if ( l_heat .and. .not. l_single_matrix .and. l_update_s ) then
          PERFON('up_S')
-         call updateS( time, s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme )
+         call updateS( s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme )
          PERFOFF
       end if
 
@@ -248,14 +248,13 @@ contains
                     &         MPI_COMM_WORLD,ierr)
             end if
 #endif
-            call updateWPS( time, w_LMloc, dw_LMloc, ddw_LMloc, z10, dwdt, &
+            call updateWPS( w_LMloc, dw_LMloc, ddw_LMloc, z10, dwdt,       &
                  &          p_LMloc, dp_LMloc, dpdt, s_LMloc, ds_LMloc,    &
                  &          dsdt, tscheme, lRmsNext )
          else
             PERFON('up_WP')
-            call updateWP( time, s_LMloc, xi_LMLoc, w_LMloc, dw_LMloc,       &
-                 &         ddw_LMloc,dwdt, p_LMloc, dp_LMloc, dpdt, tscheme, &
-                 &         lRmsNext, lPressNext )
+            call updateWP( s_LMloc, xi_LMLoc, w_LMloc, dw_LMloc, ddw_LMloc,dwdt, &
+                 &         p_LMloc, dp_LMloc, dpdt, tscheme, lRmsNext, lPressNext )
             PERFOFF
          end if
       end if
@@ -324,13 +323,13 @@ contains
       end if
 
       !-- Mainly assemble the r.h.s. and rebuild the matrices if required
-      if ( l_heat .and. l_update_s ) call prepareS_FD(tscheme, dsdt, phi_Rloc, time)
+      if ( l_heat .and. l_update_s ) call prepareS_FD(tscheme, dsdt, phi_Rloc)
       if ( l_chemical_conv .and. l_update_xi ) call prepareXi_FD(tscheme, dxidt)
       if ( l_conv .and. l_update_v ) then
          call prepareZ_FD(time, tscheme, dzdt, omega_ma, omega_ic, domega_ma_dt, &
               &           domega_ic_dt, dom_ma, dom_ic)
          if ( l_z10mat ) call z10Mat_FD%solver_single(z10_ghost, nRstart, nRstop)
-         call prepareW_FD(time, tscheme, dwdt, lPress)
+         call prepareW_FD(tscheme, dwdt, lPress)
          if ( lPress ) call p0Mat_FD%solver_single(p0_ghost, nRstart, nRstop)
       end if
       if ( l_mag_par_solve .and. l_update_b ) call prepareB_FD(time, tscheme, dbdt, djdt)
@@ -357,7 +356,7 @@ contains
 
       !-- Finally build the radial derivatives and the arrays for next iteration
       if ( l_heat .and. l_update_s ) then
-         call updateS_FD(time, s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
+         call updateS_FD(s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
       end if
       if ( l_chemical_conv .and. l_update_xi ) then
          call updateXi_FD(xi_Rloc, dxidt, tscheme)
@@ -547,12 +546,12 @@ contains
               &               dsdt, dwdt, dpdt, tscheme,lRmsNext)
       else
          if ( l_heat .and. l_update_s) then
-            call assemble_entropy(time, s_LMloc, ds_LMloc, dsdt, phi_LMloc, &
+            call assemble_entropy(s_LMloc, ds_LMloc, dsdt, phi_LMloc, &
                  &                tscheme)
          end if
          if ( l_update_v ) then
-            call assemble_pol(time, s_LMloc, xi_LMloc, w_LMloc, dw_LMloc, ddw_LMloc, &
-                 &            p_LMloc, dp_LMloc, dwdt, dpdt, dpdt%expl(:,:,1),       &
+            call assemble_pol(s_LMloc, xi_LMloc, w_LMloc, dw_LMloc, ddw_LMloc, &
+                 &            p_LMloc, dp_LMloc, dwdt, dpdt, dpdt%expl(:,:,1), &
                  &            tscheme, lPressNext, lRmsNext)
          end if
       end if
@@ -600,12 +599,12 @@ contains
          call assemble_comp_Rloc(xi_Rloc, dxidt, tscheme)
       end if
       if ( l_heat .and. l_update_s ) then
-         call assemble_entropy_Rloc(time, s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
+         call assemble_entropy_Rloc(s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
       end if
 
       if ( l_update_v ) then
-         call assemble_pol_Rloc(time, block_sze, nblocks, w_Rloc, dw_Rloc, ddw_Rloc, p_Rloc, &
-              &                 dp_Rloc, dwdt, dpdt%expl(:,:,1), tscheme, lPressNext,        &
+         call assemble_pol_Rloc(block_sze, nblocks, w_Rloc, dw_Rloc, ddw_Rloc, p_Rloc, &
+              &                 dp_Rloc, dwdt, dpdt%expl(:,:,1), tscheme, lPressNext,  &
               &                 lRmsNext)
 
          call assemble_tor_Rloc(time, z_Rloc, dz_Rloc, dzdt, domega_ic_dt,    &
