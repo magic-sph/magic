@@ -12,7 +12,7 @@ module updateWP_mod
    use radial_data, only: n_r_cmb, n_r_icb, nRstart, nRstop
    use radial_functions, only: or1, or2, rho0, rgrav, visc, dLvisc, r, &
        &                       alpha0, temp0, beta, dbeta, ogrun, l_R, &
-       &                       rscheme_oc, ddLvisc, ddbeta, orho1, r_cmb
+       &                       rscheme_oc, ddLvisc, ddbeta, orho1
    use physical_parameters, only: kbotv, ktopv, ra, BuoFac, ChemFac,   &
        &                          ViscHeatFac, ThExpNb, ktopp
    use special, only: l_vr_cmb, l_vr_icb, wbc20, wbc2_20, wbc22, wbc2_22, &
