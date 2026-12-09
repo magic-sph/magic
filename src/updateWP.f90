@@ -2566,7 +2566,7 @@ contains
       real(cp) :: dLh, dr, fac, h
 
       !----- Bulk points (first and last lines always set for non-penetration condition)
-      !$omp parallel default(shared) private(nR,l,dLh)
+      !$omp parallel default(shared) private(nR,l,dLh,dr,fac,h)
       !$omp do
       do nR=2,n_r_max-1
          do l=1,l_max
