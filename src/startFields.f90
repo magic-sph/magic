@@ -8,16 +8,18 @@ module start_fields
    use precision_mod
    use parallel_mod
    use radial_data, only: n_r_cmb, n_r_icb, nRstart, nRstop
+   use mpi_transp_mod, only: type_mpitransp
    use communications, only: lo2r_one
    use radial_functions, only: rscheme_oc, r, or1, alpha0, dLtemp0,      &
        &                       dLalpha0, beta, orho1, temp0, rho0, r_cmb,&
        &                       otemp1, ogrun, dentropy0, dxicond, r_icb, &
-       &                       xicond, scond
+       &                       xicond, scond, dscond_cmb
    use physical_parameters, only: interior_model, epsS, impS, n_r_LCR,   &
        &                          ktopv, kbotv, LFfac, imagcon, ThExpNb, &
-       &                          ViscHeatFac, impXi
+       &                          ViscHeatFac, impXi, ktops
    use num_param, only: dtMax, alpha
-   use special, only: lGrenoble, ampForce
+   use special, only: lGrenoble, ampForce, l_vr_cmb, l_vr_icb, h_tide, &
+       &              get_tide, update_wbc
    use output_data, only: log_file, n_log_file
    use blocking, only: lo_map, llm, ulm, ulmMag, llmMag
    use logic, only: l_conv, l_mag, l_cond_ic, l_heat, l_SRMA, l_SRIC,    &
@@ -28,7 +30,9 @@ module start_fields
    use init_fields, only: l_start_file, init_s1, init_b1, tops, pt_cond,  &
        &                  initV, initS, initB, initXi, ps_cond,           &
        &                  start_file, init_xi1, topxi, xi_cond, omega_ic1,&
-       &                  omega_ma1, initPhi, init_phi, initF
+       &                  omega_ma1, initPhi, init_phi, initF, tShift_ma1,&
+       &                  omegaOsz_ma1, omegaOsz_ic1, tShift_ic1
+
    use fields ! The entire module is required
    use fieldsLast ! The entire module is required
    use timing, only: timer_type
@@ -188,6 +192,23 @@ contains
 #ifdef WITH_OMP_GPU
             !$omp target update to(dentropy0) nowait
 #endif
+         end if
+
+         !-- Needed for tidal correction, dr or ddr of cond profile
+         if ( h_tide /= 0.0_cp ) then
+            select case ( ktops )
+               case (1) ! Fixed entropy
+                  call get_dr(scond,ds0,n_r_max,rscheme_oc)
+               case (2) ! Fixed entropy flux
+                  call get_dr(scond,s0,n_r_max,rscheme_oc)
+                  call get_dr(s0,ds0,n_r_max,rscheme_oc)
+               case (3) ! Fixed temperature
+                  call get_dr(temp0*scond,ds0,n_r_max,rscheme_oc)
+               case (4) ! Fixed temperature flux
+                  call get_dr(temp0*scond,s0,n_r_max,rscheme_oc)
+                  call get_dr(s0,ds0,n_r_max,rscheme_oc)
+            end select
+            dscond_cmb=ds0(n_r_cmb)
          end if
 
          if ( rank == 0 ) close(filehandle)
@@ -404,6 +425,12 @@ contains
             !$omp target update from(b_Rloc, aj_Rloc)
 #endif
          end if
+      end if
+
+      !----- Boundary values at the starting time
+      if ( abs(h_tide) > 0.0_cp ) call get_tide(time)
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         call update_wbc(time, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, tShift_ma1)
       end if
 
       !----- Assemble initial implicit terms

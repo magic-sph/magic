@@ -17,7 +17,9 @@ def cleanDir(dir):
         os.remove('{}/run_magic_mpi.sh'.format(dir))
     for f in glob.glob('{}/*_BIS'.format(dir)):
         os.remove(f)
-    for f in glob.glob('{}/*.test'.format(dir)):
+    for f in glob.glob('{}/*.potential_flow'.format(dir)):
+        os.remove(f)
+    for f in glob.glob('{}/*.tide223'.format(dir)):
         os.remove(f)
     if os.path.exists('{}/stdout.out'.format(dir)):
         os.remove('{}/stdout.out'.format(dir))
@@ -26,34 +28,68 @@ def cleanDir(dir):
     if os.path.exists('{}/__pycache__'.format(dir)):
         shutil.rmtree('{}/__pycache__'.format(dir))
 
+def readStack(file):
+    f = open(file, 'r')
+    out = np.array([])
+    for line in f.readlines():
+        cut = line.split()
+        dat = np.asarray(cut, dtype=np.float64)
+        out = np.append(out, dat)
+    return out
 
-def get_ratios():
+def get_velocities():
     """
-    Get the ratio of the temperature to radial velocity at CMB.
+    Get u/r at all radii and at the outer boundary, normalised by max|u|.
+
+    With l2_h2_ratio=1/l=0.5 the tidal motion of the outer boundary is the
+    one of the potential flow u=grad(chi), chi ~ r^2 Y_2^m, in a full sphere.
+    This is an exact solution, such that u is a linear function, i.e. u/r
+    does not depend on r.
     """
     from magic import MagicGraph
-    G = MagicGraph(tag='test')
+    G = MagicGraph(tag='potential_flow')
 
-    expr = ( 0.35 * (6/7) * np.sin(G.colatitude)**2 /
-            ( (2/7) * (3 * np.cos(G.colatitude)**2 - 1) +
-             (8/7) * np.sin(G.colatitude)**2) )
+    r = G.radius
+    mask = r > 1e-2*r[0] # Avoid the division by small radii
+    datTmp = []
+    datRef = []
+    # Copy the arrays: the graph reader returns views on a shared buffer
+    for vel in (G.vr, G.vtheta, G.vphi):
+        vel = np.array(vel, copy=True)
+        datTmp.append(vel[..., mask]/r[mask])
+        datRef.append(np.repeat(vel[..., :1]/r[0], mask.sum(), axis=-1))
+    datTmp = np.array(datTmp)
+    datRef = np.array(datRef)
+    umax = np.abs(datRef).max()
 
-    maxratio = np.zeros(G.ntheta)
-    for i in range(G.ntheta):
-        maxratio[i] = G.entropy[:,i,0].max()/G.vr[:,i,0].max()
+    return datRef/umax, datTmp/umax
 
-    return expr, maxratio
+class TestTides(unittest.TestCase):
+    """
+    potentialFlow: (2,0,1), (2,2,1) and (2,2,3) tides in a full sphere with
+    l2_h2_ratio=0.5, compared to the exact potential flow solution.
 
-class TidesTest(unittest.TestCase):
+    outputFileDiff: synchronous (2,2,3) tide in a shell (E=1e-3, radratio=0.8,
+    peak displacement 0.025, l2_h2_ratio=0.25), compared to the stored
+    kinetic energy (reference.out). This is a case compared against a
+    true ellipsoid computed with NekRS: the kinetic energy agrees within 0.3%
+    at t=0.01 and t=0.02.
+    """
+
+    inputs = {'potentialFlow': 'input_potential_flow.nml',
+              'outputFileDiff': 'input_tide223.nml'}
 
     def __init__(self, testName, dir, execCmd='mpirun -n 8 ../tmp/magic.exe',
                  precision=1e-8):
-        super(TidesTest, self).__init__(testName)
+        super(TestTides, self).__init__(testName)
         self.dir = dir
         self.precision = precision
         self.execCmd = execCmd
         self.startDir = os.getcwd()
-        self.description = "Tides: radial velocity"
+        if testName == 'potentialFlow':
+            self.description = "Tides: potential flow (lateral tidal motion)"
+        else:
+            self.description = "Tides: synchronous (2,2,3) tide in a shell"
 
     def list2reason(self, exc_list):
         if exc_list and exc_list[-1][0] is self:
@@ -66,7 +102,8 @@ class TidesTest(unittest.TestCase):
         self.startTime = time.time()
         cleanDir(self.dir)
         os.chdir(self.dir)
-        cmd = '{} {}/input.nml'.format(self.execCmd, self.dir)
+        cmd = '{} {}/{}'.format(self.execCmd, self.dir,
+                                self.inputs[self._testMethodName])
         sp.call(cmd, shell=True, stdout=open(os.devnull, 'wb'),
                 stderr=open(os.devnull, 'wb'))
 
@@ -105,7 +142,14 @@ class TidesTest(unittest.TestCase):
                 print('\n')
                 print(result.failures[-1][-1])
 
+    def potentialFlow(self):
+        datRef, datTmp = get_velocities()
+        # Graphic files are single precision: compare in absolute terms
+        np.testing.assert_allclose(datRef, datTmp, rtol=0,
+                                   atol=self.precision)
+
     def outputFileDiff(self):
-        datRef, datTmp = get_ratios()
+        datRef = readStack('{}/reference.out'.format(self.dir))
+        datTmp = readStack('{}/e_kin.tide223'.format(self.dir))
         np.testing.assert_allclose(datRef, datTmp, rtol=self.precision,
-                                   atol=1e-7)
+                                   atol=1e-20)

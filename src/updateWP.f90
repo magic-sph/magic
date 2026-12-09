@@ -6,6 +6,7 @@ module updateWP_mod
 
    use omp_lib
    use precision_mod
+   use parallel_mod
 #ifdef WITH_OMP_GPU
    use mem_alloc, only: bytes_allocated, gpu_bytes_allocated
 #else
@@ -18,20 +19,15 @@ module updateWP_mod
        &                       rscheme_oc, ddLvisc, ddbeta, orho1
    use physical_parameters, only: kbotv, ktopv, ra, BuoFac, ChemFac,   &
        &                          ViscHeatFac, ThExpNb, ktopp
-   use special, only:  ellipticity_cmb, ellipticity_icb,               &
-       &               ellip_fac_cmb, ellip_fac_icb,                   &
-       &               tide_fac20, tide_fac22p, tide_fac22n,           &
-       &               omega_tide, l_vr_cmb, l_vr_icb, l_vr_bc
+   use special, only: l_vr_cmb, l_vr_icb, wbc20, wbc2_20, wbc22, wbc2_22, &
+       &              wbc22_icb, wbc2_22_icb
    use num_param, only: dct_counter, solve_counter
-   use init_fields, only: omegaOsz_ma1, tShift_ma1, omegaOsz_ic1, tShift_ic1
    use blocking, only: lo_sub_map, lo_map, llm, ulm, st_map
    use horizontal_data, only: hdif_V
    use logic, only: l_chemical_conv, l_RMS, l_double_curl,             &
        &            l_fluxProfs, l_finite_diff, l_full_sphere, l_heat, &
        &            l_parallel_solve
    use RMS, only: DifPol2hInt, DifPolLMr
-   use communications, only: get_global_sum
-   use parallel_mod
    use radial_der, only: get_dddr, get_ddr, get_dr, get_dr_Rloc, get_ddddr_ghost, &
        &                 bulk_to_ghost, exch_ghosts
    use integration, only: rInt_R
@@ -71,6 +67,8 @@ module updateWP_mod
    type(type_penta_par), public :: wMat_FD
    type(type_tri_par), public :: ellMat_FD, p0Mat_FD
    complex(cp), public, allocatable :: w_ghost(:,:), p0_ghost(:)
+   real(cp) :: fd_fac_top=0.0_cp, fd_fac_bot=0.0_cp
+
    integer :: maxThreads, size_rhs1
 
 #ifdef WITH_OMP_GPU
@@ -386,7 +384,7 @@ contains
 
    end subroutine finalize_updateWP
 !-----------------------------------------------------------------------------
-   subroutine updateWP(time, s, xi, w, dw, ddw, dwdt, p, dp, dpdt, tscheme, &
+   subroutine updateWP(s, xi, w, dw, ddw, dwdt, p, dp, dpdt, tscheme, &
               &        lRmsNext, lPressNext)
       !
       !  updates the poloidal velocity potential w, the pressure p, and
@@ -397,7 +395,6 @@ contains
       class(type_tscheme), intent(in) :: tscheme
       logical,             intent(in) :: lRmsNext
       logical,             intent(in) :: lPressNext
-      real(cp),            intent(in) :: time
       type(type_tarray), intent(inout) :: dpdt
       type(type_tarray), intent(inout) :: dwdt
       complex(cp),       intent(inout) :: s(llm:ulm,n_r_max)
@@ -571,29 +568,20 @@ contains
                rhs1(n_r_max,2*lm-1,0)=0.0_cp
                rhs1(n_r_max,2*lm,0)  =0.0_cp
 
-               if ( l_vr_bc ) then
+               !-- Prescribed motion of the boundaries
+               if ( l_vr_cmb ) then
                   if ( l1 == 2 .and. m1 == 0 ) then
-                     rhs1(1,2*lm-1,0)=rhs1(1,2*lm-1,0)+tide_fac20 * cos(omega_tide*time)
+                     rhs1(1,2*lm-1,0)=rhs1(1,2*lm-1,0)+wbc20
                   end if
-
                   if ( l1 == 2 .and. m1 == 2 ) then
-                     rhs1(1,2*lm-1,0)=ellip_fac_cmb*cos(omegaOsz_ma1*(time+tShift_ma1))
-                     rhs1(1,2*lm,0)  =ellip_fac_cmb*sin(omegaOsz_ma1*(time+tShift_ma1))
-
-                     rhs1(n_r_max,2*lm-1,0)=ellip_fac_icb &
-                     &                             *cos(omegaOsz_ic1*(time+tShift_ic1))
-                     rhs1(n_r_max,2*lm,0)  =ellip_fac_icb &
-                     &                             *sin(omegaOsz_ic1*(time+tShift_ic1))
-
-                     ! tide_fac22p -> (2,2,1)
-                     ! tide_fac22n -> (2,2,3)
-                     ! (2,2,3) must have the same signed frequency
-                     ! as (2,0,1) above while (2,2,1) has the opposite
-                     ! sign in the rotating frame (Ogilvie, 2014)
-                     rhs1(1,2*lm-1,0)=rhs1(1,2*lm-1,0) + (tide_fac22p + tide_fac22n) &
-                     &                    * cos(omega_tide*time)
-                     rhs1(1,2*lm,0)  =rhs1(1,2*lm,0) +  (tide_fac22p - tide_fac22n)  &
-                     &                    * sin(omega_tide*time)
+                     rhs1(1,2*lm-1,0)=rhs1(1,2*lm-1,0)+ real(wbc22)
+                     rhs1(1,2*lm,0)  =rhs1(1,2*lm,0)  +aimag(wbc22)
+                  end if
+               end if
+               if ( l_vr_icb ) then
+                  if ( l1 == 2 .and. m1 == 2 ) then
+                     rhs1(n_r_max,2*lm-1,0)=rhs1(n_r_max,2*lm-1,0)+real(wbc22_icb)
+                     rhs1(n_r_max,2*lm,0)  =rhs1(n_r_max,2*lm,0)+ aimag(wbc22_icb)
                   end if
                end if
 
@@ -602,26 +590,21 @@ contains
                   rhs1(2,2*lm,0)          =0.0_cp
                   rhs1(n_r_max-1,2*lm-1,0)=0.0_cp
                   rhs1(n_r_max-1,2*lm,0)  =0.0_cp
-
-                  ! Special BC for free-slip and radial flow
-                  if ( l_vr_bc ) then
-                     if (l1 == 2 .and. m1 == 2) then
-                        if (l_vr_cmb .and. ktopv == 1) then
-                           rhs1(2,2*lm-1,0)=-real(l1*(l1+1),kind=cp)*or2(1)
-                           rhs1(2,2*lm,0)  =-real(l1*(l1+1),kind=cp)*or2(1)
-                        end if
-                        if (l_vr_icb .and. kbotv == 1) then
-                           rhs1(n_r_max-1,2*lm-1,0)=-real(l1*(l1+1),kind=cp)*&
-                           &                                or2(n_r_max)
-                           rhs1(n_r_max-1,2*lm,0)  =-real(l1*(l1+1),kind=cp)*&
-                           &                                or2(n_r_max)
-                        end if
+                  if ( l_vr_cmb ) then
+                     if ( l1 == 2 .and. m1 == 0 ) then
+                        rhs1(2,2*lm-1,0)=rhs1(2,2*lm-1,0)+wbc2_20
                      end if
-
-                     if (l1 == 2 .and. m1 == 0) then
-                        if (l_vr_cmb .and. ktopv == 1) then
-                           rhs1(2,2*lm-1,0)=-real(l1*(l1+1),kind=cp)*or2(1)
-                        end if
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(2,2*lm-1,0)=rhs1(2,2*lm-1,0)+real(wbc2_22)
+                        rhs1(2,2*lm,0)  =rhs1(2,2*lm,0)+ aimag(wbc2_22)
+                     end if
+                  end if
+                  if ( l_vr_icb ) then
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(n_r_max-1,2*lm-1,0)=  &
+                        &         rhs1(n_r_max-1,2*lm-1,0)+real(wbc2_22_icb)
+                        rhs1(n_r_max-1,2*lm,0)  =  &
+                        &         rhs1(n_r_max-1,2*lm,0)+aimag(wbc2_22_icb)
                      end if
                   end if
 
@@ -851,37 +834,22 @@ contains
                   rhs1(n_r_max,2*lm-1,threadid)=0.0_cp
                   rhs1(n_r_max,2*lm,threadid)  =0.0_cp
 
-                  if ( l_vr_bc ) then
-
+                  !-- Prescribed motion of the boundaries
+                  if ( l_vr_cmb ) then
                      if ( l1 == 2 .and. m1 == 0 ) then
-                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)         &
-                        &                  + tide_fac20 * cos(omega_tide*time)
+                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)+wbc20
                      end if
-
                      if ( l1 == 2 .and. m1 == 2 ) then
-                        rhs1(1,2*lm-1,threadid)=ellip_fac_cmb &
-                        &                       *cos(omegaOsz_ma1*(time+tShift_ma1))
-                        rhs1(1,2*lm,threadid)  =ellip_fac_cmb &
-                        &                       *sin(omegaOsz_ma1*(time+tShift_ma1))
-
-                        rhs1(n_r_max,2*lm-1,threadid)=ellip_fac_icb &
-                        &                             *cos(omegaOsz_ic1*(time+tShift_ic1))
-                        rhs1(n_r_max,2*lm,threadid)  =ellip_fac_icb &
-                        &                             *sin(omegaOsz_ic1*(time+tShift_ic1))
-
-
-                        ! tide_fac22p -> (2,2,1)
-                        ! tide_fac22n -> (2,2,3)
-                        ! (2,2,3) must have the same signed frequency
-                        ! as (2,0,1) above while (2,2,1) has the opposite
-                        ! sign in the rotating frame (Ogilvie, 2014)
-                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)       &
-                        &                 + (tide_fac22p + tide_fac22n)       &
-                        &                    * cos(omega_tide*time)
-                        rhs1(1,2*lm,threadid)  =rhs1(1,2*lm,threadid)         &
-                        &                 +  (tide_fac22p - tide_fac22n)      &
-                        &                    * sin(omega_tide*time)
-
+                        rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)+ real(wbc22)
+                        rhs1(1,2*lm,threadid)  =rhs1(1,2*lm,threadid)+aimag(wbc22)
+                     end if
+                  end if
+                  if ( l_vr_icb ) then
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs1(n_r_max,2*lm-1,threadid)=rhs1(n_r_max,2*lm-1,threadid)+ &
+                        &                             real(wbc22_icb)
+                        rhs1(n_r_max,2*lm,threadid)  =rhs1(n_r_max,2*lm,threadid)+ &
+                        &                             aimag(wbc22_icb)
                      end if
                   end if
 
@@ -890,26 +858,23 @@ contains
                      rhs1(2,2*lm,threadid)          =0.0_cp
                      rhs1(n_r_max-1,2*lm-1,threadid)=0.0_cp
                      rhs1(n_r_max-1,2*lm,threadid)  =0.0_cp
-
-                     ! Special BC for free-slip and radial flow
-                     if ( l_vr_bc ) then
-                        if (l1 == 2 .and. m1 == 2) then
-                           if (l_vr_cmb .and. ktopv == 1) then
-                              rhs1(2,2*lm-1,threadid)=-real(l1*(l1+1),kind=cp)*or2(1)
-                              rhs1(2,2*lm,threadid)  =-real(l1*(l1+1),kind=cp)*or2(1)
-                           end if
-                           if (l_vr_icb .and. kbotv == 1) then
-                              rhs1(n_r_max-1,2*lm-1,threadid)=-real(l1*(l1+1),kind=cp)*&
-                              &                                or2(n_r_max)
-                              rhs1(n_r_max-1,2*lm,threadid)  =-real(l1*(l1+1),kind=cp)*&
-                              &                                or2(n_r_max)
-                           end if
+                     if ( l_vr_cmb ) then
+                        if ( l1 == 2 .and. m1 == 0 ) then
+                           rhs1(2,2*lm-1,threadid)=rhs1(2,2*lm-1,threadid)+wbc2_20
                         end if
-
-                        if (l1 == 2 .and. m1 == 0) then
-                           if (l_vr_cmb .and. ktopv == 1) then
-                              rhs1(2,2*lm-1,threadid)=-real(l1*(l1+1),kind=cp)*or2(1)
-                           end if
+                        if ( l1 == 2 .and. m1 == 2 ) then
+                           rhs1(2,2*lm-1,threadid)=rhs1(2,2*lm-1,threadid)+ &
+                           &                       real(wbc2_22)
+                           rhs1(2,2*lm,threadid)  =rhs1(2,2*lm,threadid)+ &
+                           &                       aimag(wbc2_22)
+                        end if
+                     end if
+                     if ( l_vr_icb ) then
+                        if ( l1 == 2 .and. m1 == 2 ) then
+                           rhs1(n_r_max-1,2*lm-1,threadid)=  &
+                           &         rhs1(n_r_max-1,2*lm-1,threadid)+real(wbc2_22_icb)
+                           rhs1(n_r_max-1,2*lm,threadid)  =  &
+                           &         rhs1(n_r_max-1,2*lm,threadid)+aimag(wbc2_22_icb)
                         end if
                      end if
 
@@ -944,6 +909,26 @@ contains
                      rhs1(n_r_max+1,2*lm,threadid)  =0.0_cp
                      rhs1(2*n_r_max,2*lm-1,threadid)=0.0_cp
                      rhs1(2*n_r_max,2*lm,threadid)  =0.0_cp
+                     if ( l_vr_cmb ) then
+                        if ( l1 == 2 .and. m1 == 0 ) then
+                           rhs1(n_r_max+1,2*lm-1,threadid)= &
+                           &               rhs1(n_r_max+1,2*lm-1,threadid)+wbc2_20
+                        end if
+                        if ( l1 == 2 .and. m1 == 2 ) then
+                           rhs1(n_r_max+1,2*lm-1,threadid)=  &
+                           &         rhs1(n_r_max+1,2*lm-1,threadid)+ real(wbc2_22)
+                           rhs1(n_r_max+1,2*lm,threadid)  =  &
+                           &         rhs1(n_r_max+1,2*lm,threadid)+aimag(wbc2_22)
+                        end if
+                     end if
+                     if ( l_vr_icb ) then
+                        if ( l1 == 2 .and. m1 == 2 ) then
+                           rhs1(2*n_r_max,2*lm-1,threadid)= &
+                           &        rhs1(2*n_r_max,2*lm-1,threadid)+ real(wbc2_22_icb)
+                           rhs1(2*n_r_max,2*lm,threadid)  = &
+                           &        rhs1(2*n_r_max,2*lm,threadid)+aimag(wbc2_22_icb)
+                        end if
+                     end if
                      do nR=2,n_r_max-1
                         rhs1(nR,2*lm-1,threadid)        = real(work_LMloc(lm1,nR))
                         rhs1(nR,2*lm,threadid)          =aimag(work_LMloc(lm1,nR))
@@ -1086,20 +1071,25 @@ contains
 
    end subroutine updateWP
 !------------------------------------------------------------------------------
-   subroutine prepareW_FD(time, tscheme, dwdt, lPressNext)
+   subroutine prepareW_FD(tscheme, dwdt, lPressNext)
 
       !-- Input of variable
       logical,             intent(in) :: lPressNext
-      real(cp),            intent(in) :: time
       class(type_tscheme), intent(in) :: tscheme
 
       !-- Input/output of scalar fields:
       type(type_tarray), intent(inout) :: dwdt
 
       !-- Local variables
-      integer :: nR, lm_start, lm_stop, lm, l, m, lm00
+      integer :: nR, lm_start, lm_stop, lm, l, lm00
+      integer :: l2m0, l2m2
       integer :: loc_istage
       loc_istage = tscheme%istage
+
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         l2m0=st_map%lm2(2,0)
+         l2m2=st_map%lm2(2,2)
+      end if
 
       !-- LU factorisation of the matrix if needed
       if ( .not. lWPmat(1) ) then
@@ -1139,7 +1129,7 @@ contains
 #ifdef WITH_OMP_GPU
       lm_start=1; lm_stop=lm_max
 #else
-      !$omp parallel default(shared) private(lm_start,lm_stop, nR, l, m, lm)
+      !$omp parallel default(shared) private(lm_start,lm_stop, nR, l, lm)
       lm_start=1; lm_stop=lm_max
       call get_openmp_blocks(lm_start,lm_stop)
       !$omp barrier
@@ -1169,21 +1159,23 @@ contains
 #endif
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
-            m=st_map%lm2m(lm)
             if ( l == 0 ) cycle
             w_ghost(lm,nR)  =zero ! Non-penetration condition
-            if (l_vr_cmb) then
-               if ( l == 2 ) then
-                  call get_radial_flow_bc(time,m,nR,w_ghost(lm,nR))
-               end if
-            end if
-
             w_ghost(lm,nR-1)=zero ! Ghost zones set to zero
             w_ghost(lm,nR-2)=zero
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
 #endif
+         !-- Prescribed motion of the boundary
+         if ( l_vr_cmb ) then
+            if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+               w_ghost(l2m0,nR)=w_ghost(l2m0,nR)+wbc20
+            end if
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22
+            end if
+         end if
       end if
 
       if ( nRstop == n_r_icb ) then
@@ -1193,20 +1185,41 @@ contains
 #endif
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
-            m=st_map%lm2m(lm)
             if ( l == 0 ) cycle
-            w_ghost(lm,nR)=zero ! Non-penetration condition
-            if ( l_vr_icb ) then
-               if ( l == 2 ) then
-                  call get_radial_flow_bc(time,m,nR,w_ghost(lm,nR))
-               end if
-            end if
+            w_ghost(lm,nR)  =zero ! Non-penetration condition
+            w_ghost(lm,nR+1)=zero ! Ghost zones set to zero
+            w_ghost(lm,nR+2)=zero
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
 #endif
+         !-- Prescribed motion of the boundary
+         if ( l_vr_icb ) then
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,nR)=w_ghost(l2m2,nR)+wbc22_icb
+            end if
+         end if
       end if
 
+      !-- Second b.c.: the ghost points have been eliminated in wMat_FD
+      if ( l_vr_cmb ) then
+         if ( nRstart <= 2 .and. nRstop >= 2 ) then
+            if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+               w_ghost(l2m0,2)=w_ghost(l2m0,2)+fd_fac_top*wbc2_20
+            end if
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,2)=w_ghost(l2m2,2)+fd_fac_top*wbc2_22
+            end if
+         end if
+      end if
+      if ( l_vr_icb ) then
+         if ( nRstart <= n_r_max-1 .and. nRstop >= n_r_max-1 ) then
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               w_ghost(l2m2,n_r_max-1)=w_ghost(l2m2,n_r_max-1)+fd_fac_bot*&
+               &                       wbc2_22_icb
+            end if
+         end if
+      end if
 #ifndef WITH_OMP_GPU
       !$omp end parallel
 #endif
@@ -1223,8 +1236,13 @@ contains
       complex(cp), intent(inout) :: wg(lm_max, nRstart-2:nRstop+2)
 
       !-- Local variables
-      integer :: lm, l, lm_start, lm_stop
-      real(cp) :: dr
+      integer :: lm, l, lm_start, lm_stop, l2m2, l2m0
+      real(cp) :: dr, fac
+
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         l2m2=st_map%lm2(2,2)
+         l2m0=st_map%lm2(2,0)
+      end if
 
       if ( lPressNext ) then
          if ( nRstart == n_r_cmb ) then
@@ -1251,20 +1269,32 @@ contains
          !$omp target teams distribute parallel do
 #endif
          do lm=lm_start,lm_stop
-            l=st_map%lm2l(lm)
-            if ( l /= 0 ) then
-               if ( ktopv == 1 ) then  ! Stress-free
-                  wg(lm,nRstart-1)=-(one-half*(two*or1(1)+beta(1))*dr)/ &
-                  &                 (one+half*(two*or1(1)+beta(1))*dr) * wg(lm,nRstart+1)
-               else ! Rigid boundary condition
-                  wg(lm,nRstart-1)=wg(lm,nRstart+1) ! dw=0
-               end if
-               wg(lm,nRstart-2)=zero
+            if ( ktopv == 1 ) then  ! Stress-free
+               wg(lm,nRstart-1)=-(one-half*(two*or1(1)+beta(1))*dr)/ &
+               &                 (one+half*(two*or1(1)+beta(1))*dr) * wg(lm,nRstart+1)
+            else ! Rigid boundary condition
+               wg(lm,nRstart-1)=wg(lm,nRstart+1) ! dw=0
             end if
+            wg(lm,nRstart-2)=zero
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
 #endif
+
+         !-- Prescribed motion of the boundary
+         if ( l_vr_cmb ) then
+            if ( ktopv == 1 ) then ! Stress-free
+               fac=dr*dr/ (one+half*(two*or1(1)+beta(1))*dr)
+            else
+               fac=-two*dr
+            end if
+            if ( l2m0 >= lm_start .and. l2m0 <= lm_stop ) then
+               wg(l2m0,nRstart-1)=wg(l2m0,nRstart-1)+fac*wbc2_20
+            end if
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+               wg(l2m2,nRstart-1)=wg(l2m2,nRstart-1)+fac*wbc2_22
+            end if
+         end if
       end if
 
       !-- Lower boundary
@@ -1275,30 +1305,41 @@ contains
 #endif
          do lm=lm_start,lm_stop
             l=st_map%lm2l(lm)
-            if ( l /= 0 ) then
-               if ( l_full_sphere ) then
-                  if ( l == 1 ) then
-                     wg(lm,nRstop+1)=wg(lm,nRstop-1) ! dw=0
-                  else
-                     wg(lm,nRstop+1)=-wg(lm,nRstop-1) ! ddw=0
-                  end if
+            if ( l_full_sphere ) then
+               if ( l == 1 ) then
+                  wg(lm,nRstop+1)=wg(lm,nRstop-1) ! dw=0
                else
-                  if ( kbotv == 1 ) then ! Stress-free
-                     wg(lm,nRstop+1)=-(one+half*(two*or1(n_r_max)+beta(n_r_max))*dr)/ &
-                     &                (one-half*(two*or1(n_r_max)+beta(n_r_max))*dr) *&
-                     &                wg(lm,nRstop-1)
-                  else
-                     wg(lm,nRstop+1)=wg(lm,nRstop-1) ! dw=0
-                  end if
+                  wg(lm,nRstop+1)=-wg(lm,nRstop-1) ! ddw=0
                end if
-               wg(lm,nRstop+2)=zero
+            else
+               if ( kbotv == 1 ) then ! Stress-free
+                  wg(lm,nRstop+1)=-(one+half*(two*or1(n_r_max)+beta(n_r_max))*dr)/ &
+                  &                (one-half*(two*or1(n_r_max)+beta(n_r_max))*dr) *&
+                  &                wg(lm,nRstop-1)
+               else
+                  wg(lm,nRstop+1)=wg(lm,nRstop-1) ! dw=0
+               end if
             end if
+            wg(lm,nRstop+2)=zero
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
 #endif
-      end if
 
+         !-- Prescribed motion of the boundary
+         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
+            if ( l_full_sphere ) then
+               fac=dr*dr
+            else
+               if ( kbotv == 1 ) then ! Stress-free
+                  fac=dr*dr/(one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               else
+                  fac=two*dr
+               end if
+            end if
+            wg(l2m2,nRstop+1)=wg(l2m2,nRstop+1)+fac*wbc2_22_icb
+         end if
+      end if
 #ifndef WITH_OMP_GPU
       !$omp end parallel
 #endif
@@ -1540,6 +1581,7 @@ contains
                lmB0=(iChunk-1)*chunksize
                do lm=lmB0+1,min(iChunk*chunksize,sizeLMB2(nLMB2,nLMB))
                   lm1=lm22lm(lm,nLMB2,nLMB)
+                  m1 =lm22m(lm,nLMB2,nLMB)
                   rhs0(1,2*lm-1,threadid)        =0.0_cp
                   rhs0(1,2*lm,threadid)          =0.0_cp
                   rhs0(2,2*lm-1,threadid)        =0.0_cp
@@ -1548,6 +1590,30 @@ contains
                   rhs0(n_r_max-1,2*lm,threadid)  =0.0_cp
                   rhs0(n_r_max,2*lm-1,threadid)  =0.0_cp
                   rhs0(n_r_max,2*lm,threadid)    =0.0_cp
+                  if ( l_vr_cmb ) then
+                     if ( l1 == 2 .and. m1 == 0 ) then
+                        rhs0(1,2*lm-1,threadid)=rhs0(1,2*lm-1,threadid)+wbc20
+                        rhs0(2,2*lm-1,threadid)=rhs0(2,2*lm-1,threadid)+wbc2_20
+                     end if
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs0(1,2*lm-1,threadid)=rhs0(1,2*lm-1,threadid)+real(wbc22)
+                        rhs0(1,2*lm,threadid)  =rhs0(1,2*lm,threadid)+aimag(wbc22)
+                        rhs0(2,2*lm-1,threadid)=rhs0(2,2*lm-1,threadid)+real(wbc2_22)
+                        rhs0(2,2*lm,threadid)  =rhs0(2,2*lm,threadid)+aimag(wbc2_22)
+                     end if
+                  end if
+                  if ( l_vr_icb ) then
+                     if ( l1 == 2 .and. m1 == 2 ) then
+                        rhs0(n_r_max,2*lm-1,threadid)=rhs0(n_r_max,2*lm-1,threadid)+&
+                        &                             real(wbc22_icb)
+                        rhs0(n_r_max,2*lm,threadid)  =rhs0(n_r_max,2*lm,threadid)+  &
+                        &                             aimag(wbc22_icb)
+                        rhs0(n_r_max-1,2*lm-1,threadid)=    &
+                        &        rhs0(n_r_max-1,2*lm-1,threadid)+real(wbc2_22_icb)
+                        rhs0(n_r_max-1,2*lm,threadid)  =    &
+                        &        rhs0(n_r_max-1,2*lm,threadid)+aimag(wbc2_22_icb)
+                     end if
+                  end if
                   do nR=3,n_r_max-2
                      rhs0(nR,2*lm-1,threadid)= real(work(lm1,nR))
                      rhs0(nR,2*lm,threadid)  =aimag(work(lm1,nR))
@@ -2272,7 +2338,7 @@ contains
 
    end subroutine get_pol_rhs_imp_ghost
 !------------------------------------------------------------------------------
-   subroutine assemble_pol(time, s, xi, w, dw, ddw, p, dp, dwdt, dpdt, dp_expl, &
+   subroutine assemble_pol(s, xi, w, dw, ddw, p, dp, dwdt, dpdt, dp_expl, &
               &            tscheme, lPressNext, lRmsNext)
       !
       ! This subroutine is used to assemble w and dw/dr when IMEX RK time schemes
@@ -2285,7 +2351,6 @@ contains
       complex(cp),         intent(in) :: xi(llm:ulm,n_r_max)
       complex(cp),         intent(in) :: dp_expl(llm:ulm,n_r_max)
       class(type_tscheme), intent(in) :: tscheme
-      real(cp),            intent(in) :: time
       logical,             intent(in) :: lPressNext
       logical,             intent(in) :: lRmsNext
 
@@ -2301,6 +2366,7 @@ contains
       !-- Local variables
       complex(cp) :: Dif, Buo
       real(cp) :: fac_top, fac_bot
+      complex(cp) :: w2cmb, w2icb ! r.h.s. of the second b.c. on W
       integer :: n_r_top, n_r_bot, l1, m1, lmStart_00
       integer :: n_r, lm, start_lm, stop_lm
       integer, pointer :: lm2l(:), lm2m(:)
@@ -2496,7 +2562,8 @@ contains
 #ifdef WITH_OMP_GPU
          start_lm=lmStart_00; stop_lm=ulm
 #else
-         !$omp parallel default(shared)  private(start_lm,stop_lm,n_r,lm,l1,dL,m1,Dif,Buo)
+         !$omp parallel default(shared)  private(start_lm,stop_lm,n_r,lm,l1,dL,m1,Dif,Buo) &
+         !$omp private(fac_top,fac_bot,w2cmb,w2icb)
          start_lm=lmStart_00; stop_lm=ulm
          call get_openmp_blocks(start_lm,stop_lm)
          !$omp barrier
@@ -2531,15 +2598,6 @@ contains
          do lm=start_lm,stop_lm
             w(lm,1)      =zero
             w(lm,n_r_max)=zero
-
-            if ( l_vr_bc ) then
-               l1 = lm2l(lm)
-               m1 = lm2m(lm)
-               if ( l1 == 2 ) then
-                  call get_radial_flow_bc(time, m1, 1, w(lm,1))
-                  call get_radial_flow_bc(time, m1, n_r_max, w(lm,n_r_max))
-               end if
-            end if
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
@@ -2557,9 +2615,11 @@ contains
                do lm=start_lm,stop_lm
                   l1 = lm2l(lm)
                   if ( l1 == 1 ) then
-                     call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, &
+                          &                   zero, dw(lm,:))
                   else
-                     call rscheme_oc%robin_bc(one, fac_top, zero, one, 0.0_cp, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(one, fac_top, zero, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
                   end if
                end do
             else
@@ -2569,7 +2629,8 @@ contains
                      dw(lm,1)      =zero
                      dw(lm,n_r_max)=zero
                   else
-                     call rscheme_oc%robin_bc(0.0_cp, one, zero, one, 0.0_cp, zero, dw(lm,:))
+                     call rscheme_oc%robin_bc(0.0_cp, one, zero, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
                   end if
                end do
             end if
@@ -2582,20 +2643,68 @@ contains
             else if ( ktopv /= 1 .and. kbotv == 1 ) then ! Rigid top/Stress-free bottom
                fac_bot=-two*or1(n_r_max)-beta(n_r_max)
                do lm=start_lm,stop_lm
-                  call rscheme_oc%robin_bc(0.0_cp, one, zero, one, fac_bot, zero, dw(lm,:))
+                  call rscheme_oc%robin_bc(0.0_cp, one, zero, one, fac_bot, &
+                       &                   zero, dw(lm,:))
                end do
             else if ( ktopv == 1 .and. kbotv /= 1 ) then ! Rigid bottom/Stress-free top
                fac_top=-two*or1(1)-beta(1)
                do lm=start_lm,stop_lm
-                  call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, zero, dw(lm,:))
+                  call rscheme_oc%robin_bc(one, fac_top, zero, 0.0_cp, one, &
+                       &                   zero, dw(lm,:))
                end do
             else if ( ktopv == 1 .and. kbotv == 1 ) then ! Stress-free at both boundaries
                fac_bot=-two*or1(n_r_max)-beta(n_r_max)
                fac_top=-two*or1(1)-beta(1)
                do lm=start_lm,stop_lm
-                  call rscheme_oc%robin_bc(one, fac_top, zero, one, fac_bot, zero, dw(lm,:))
+                  call rscheme_oc%robin_bc(one, fac_top, zero, one, fac_bot, &
+                       &                   zero, dw(lm,:))
                end do
             end if
+         end if
+
+         !-- Prescribed motion of the boundaries (tides, ellipticity): W and the
+         !-- second b.c. on W of the (l=2,m=0) and (l=2,m=2) modes
+         if ( l_vr_cmb .or. l_vr_icb ) then
+            fac_top=-two*or1(1)-beta(1)
+            fac_bot=-two*or1(n_r_max)-beta(n_r_max)
+            do m1=0,2,2
+               lm=lo_map%lm2(2,0)
+               if ( m1 == 2 ) lm=lo_map%lm2(2,2)
+               if ( lm < start_lm .or. lm > stop_lm ) cycle
+               if ( m1 == 0 ) then
+                  w(lm,1)=w(lm,1)+wbc20
+                  w2cmb  =wbc2_20
+                  w2icb  =zero
+               else
+                  w(lm,1)      =w(lm,1)+wbc22
+                  w(lm,n_r_max)=w(lm,n_r_max)+wbc22_icb
+                  w2cmb        =wbc2_22
+                  w2icb        =wbc2_22_icb
+               end if
+               if ( l_full_sphere ) then
+                  if ( ktopv == 1 ) then ! Stress-free
+                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
+                  else
+                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, 0.0_cp, &
+                          &                   zero, dw(lm,:))
+                  end if
+               else ! Spherical shell
+                  if ( ktopv /= 1 .and. kbotv /= 1 ) then ! Rigid at both boundaries
+                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, 0.0_cp, one, &
+                          &                   w2icb, dw(lm,:))
+                  else if ( ktopv /= 1 .and. kbotv == 1 ) then ! Rigid top/Stress-free bottom
+                     call rscheme_oc%robin_bc(0.0_cp, one, w2cmb, one, fac_bot, &
+                          &                   w2icb, dw(lm,:))
+                  else if ( ktopv == 1 .and. kbotv /= 1 ) then ! Rigid bottom/Stress-free top
+                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, 0.0_cp, one, &
+                          &                   w2icb, dw(lm,:))
+                  else ! Stress-free at both boundaries
+                     call rscheme_oc%robin_bc(one, fac_top, w2cmb, one, fac_bot, &
+                          &                   w2icb, dw(lm,:))
+                  end if
+               end if
+            end do
          end if
 
 #ifdef WITH_OMP_GPU
@@ -2717,7 +2826,7 @@ contains
 
    end subroutine assemble_pol
 !------------------------------------------------------------------------------
-   subroutine assemble_pol_Rloc(time, block_sze, nblocks, w, dw, ddw, p, dp, dwdt, dp_expl, &
+   subroutine assemble_pol_Rloc(block_sze, nblocks, w, dw, ddw, p, dp, dwdt, dp_expl, &
               &                 tscheme, lPressNext, lRmsNext)
       !
       ! This subroutine is used to assemble w and dw/dr when IMEX RK time schemes
@@ -2731,7 +2840,6 @@ contains
       class(type_tscheme), intent(in) :: tscheme
       logical,             intent(in) :: lPressNext
       logical,             intent(in) :: lRmsNext
-      real(cp),            intent(in) :: time
 
       !-- Output variables
       type(type_tarray), intent(inout) :: dwdt
@@ -2743,10 +2851,15 @@ contains
 
       !-- Local variables
       integer :: nlm_block, start_lm, stop_lm, req, tag, lms_block
-      integer :: n_r, lm, l, m
+      integer :: n_r, lm, l, l2m0, l2m2
       complex(cp), allocatable :: work_Rloc(:,:)
       complex(cp) :: work_ghost(lm_max, nRstart-1:nRstop+1)
       integer :: array_of_requests(4*nblocks)
+
+      if ( l_vr_cmb .or. l_vr_icb ) then
+         l2m0=st_map%lm2(2,0)
+         l2m2=st_map%lm2(2,2)
+      end if
 
       !-- LU factorisation of the matrix if needed
       if ( .not. l_ellMat(1) ) then
@@ -2785,15 +2898,18 @@ contains
 #endif
          do lm=start_lm,stop_lm
             work_Rloc(lm,n_r_cmb)=zero
-            if ( l_vr_cmb ) then
-               l = st_map%lm2l(lm)
-               m = st_map%lm2m(lm)
-               if ( l == 2 ) call get_radial_flow_bc(time, m, n_r_cmb, work_Rloc(lm,n_r_cmb))
-            end if
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
 #endif
+         if ( l_vr_cmb ) then
+            if ( l2m0 >= start_lm .and. l2m0 <= stop_lm ) then
+               work_Rloc(l2m0,n_r_cmb)=work_Rloc(l2m0,n_r_cmb)+wbc20
+            end if
+            if ( l2m2 >= start_lm .and. l2m2 <= stop_lm ) then
+               work_Rloc(l2m2,n_r_cmb)=work_Rloc(l2m2,n_r_cmb)+wbc22
+            end if
+         end if
       end if
       if ( nRstop==n_r_icb ) then
 #ifdef WITH_OMP_GPU
@@ -2801,15 +2917,15 @@ contains
 #endif
          do lm=start_lm,stop_lm
             work_Rloc(lm,n_r_icb)=zero
-            if ( l_vr_icb ) then
-               l = st_map%lm2l(lm)
-               m = st_map%lm2m(lm)
-               if ( l == 2 ) call get_radial_flow_bc(time, m, n_r_icb, work_Rloc(lm,n_r_icb))
-            end if
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
 #endif
+         if ( l_vr_icb ) then
+            if ( l2m2 >= start_lm .and. l2m2 <= stop_lm ) then
+               work_Rloc(l2m2,n_r_icb)=work_Rloc(l2m2,n_r_icb)+wbc22_icb
+            end if
+         end if
       end if
 
       !-- Now copy into an array with proper ghost zones
@@ -3236,17 +3352,27 @@ contains
       !----- Boundary conditions:
       dat(1,:)      =rscheme_oc%rnorm*rscheme_oc%rMat(1,:)
       dat(n_r_max,:)=rscheme_oc%rnorm*rscheme_oc%rMat(n_r_max,:)
-      if ( ktopv == 1 ) then
-         dat(2,:)=rscheme_oc%rnorm*(rscheme_oc%d2rMat(1,:)-(beta(1)+two*or1(1))* &
-         &                          rscheme_oc%drMat(1,:))
-      else
+      if ( ktopv == 1 ) then  ! free slip
+         dat(2,:)=rscheme_oc%rnorm *(rscheme_oc%d2rMat(1,:)-   &
+         &               (two*or1(1)+beta(1))*rscheme_oc%drMat(1,:) )
+      else                    ! no slip
          dat(2,:)=rscheme_oc%rnorm*rscheme_oc%drMat(1,:)
       end if
-      if ( kbotv == 1 ) then
-         dat(n_r_max-1,:)=rscheme_oc%rnorm*(rscheme_oc%d2rMat(n_r_max,:)-&
-         &                (beta(n_r_max)+two*or1(n_r_max))*rscheme_oc%drMat(n_r_max,:))
+
+      if ( l_full_sphere ) then
+         if ( l == 1 ) then
+            dat(n_r_max-1,:)=rscheme_oc%rnorm*rscheme_oc%drMat(n_r_max,:)
+         else
+            dat(n_r_max-1,:)=rscheme_oc%rnorm*rscheme_oc%d2rMat(n_r_max,:)
+         end if
       else
-         dat(n_r_max-1,:)=rscheme_oc%rnorm*rscheme_oc%drMat(n_r_max,:)
+         if ( kbotv == 1 ) then  ! free slip
+            dat(n_r_max-1,:)=rscheme_oc%rnorm *(rscheme_oc%d2rMat(n_r_max,:)-  &
+            &                      (two*or1(n_r_max)+beta(n_r_max))*           &
+            &                                    rscheme_oc%drMat(n_r_max,:) )
+         else                 ! no slip
+            dat(n_r_max-1,:)=rscheme_oc%rnorm*rscheme_oc%drMat(n_r_max,:)
+         end if
       end if
 
 #ifdef WITH_OMP_GPU
@@ -3598,7 +3724,7 @@ contains
 
       !-- local variables:
       integer :: nR, l
-      real(cp) :: dLh, dr, fac
+      real(cp) :: dLh, dr, fac, h
       real(cp) :: wimp_lin
 
       !-- Copie into local variable
@@ -3608,7 +3734,7 @@ contains
 #ifdef WITH_OMP_GPU
       !$omp target teams distribute parallel do collapse(2)
 #else
-      !$omp parallel default(shared) private(nR,l,dLh,dr,fac)
+      !$omp parallel default(shared) private(nR,l,dLh,dr,fac,h)
       !$omp do
 #endif
       do nR=2,n_r_max-1
@@ -3699,32 +3825,43 @@ contains
          wMat%up2(l,n_r_max) =0.0_cp
 
          !-- Second part of B.C.
+         !-- Top boundary
+         dr=r(2)-r(1)
          if ( ktopv == 1 ) then ! free slip
-            dr=r(2)-r(1)
-            fac=(one-half*(two*or1(1)+beta(1))*dr)/(one+half*(two*or1(1)+beta(1))*dr)
+            h =half*(two*or1(1)+beta(1))*dr
+            fac=(one-h)/(one+h)
             wMat%diag(l,2)=wMat%diag(l,2)-fac*wMat%low2(l,2)
-            wMat%low1(l,2)=wMat%low1(l,2)+two/(one+half*(two*or1(1)+beta(1))*dr)*&
-            &              wMat%low2(l,2)
+            wMat%low1(l,2)=wMat%low1(l,2)+two/(one+h)*wMat%low2(l,2)
+            if ( l_vr_cmb .and. l==2 ) fd_fac_top=-dr*dr/(one+h)*wMat%low2(l,2)
          else ! No slip
             wMat%diag(l,2)=wMat%diag(l,2)+wMat%low2(l,2)
+            if ( l_vr_cmb .and. l==2 ) fd_fac_top=two*dr*wMat%low2(l,2)
          end if
 
+         !-- Bottom boundary
+         dr=r(n_r_max)-r(n_r_max-1)
          if ( l_full_sphere ) then
             if ( l== 1 ) then ! dw=0
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
             else ! ddw=0
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-wMat%up2(l,n_r_max-1)
+               if ( l_vr_icb .and. l==2 ) then
+                  fd_fac_bot=-dr*dr*wMat%up2(l,n_r_max-1)
+               end if
             end if
          else
             if ( kbotv == 1 ) then ! free-slip
-               dr=r(n_r_max)-r(n_r_max-1)
-               fac=(one+half*(two*or1(n_r_max)+beta(n_r_max))*dr)/ &
-               &   (one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               h =half*(two*or1(n_r_max)+beta(n_r_max))*dr
+               fac=(one+h)/(one-h)
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-fac*wMat%up2(l,n_r_max-1)
-               wMat%up1(l,n_r_max-1)=wMat%up1(l,n_r_max-1)+two*wMat%up2(l,n_r_max-1) &
-               &                     /(one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
+               wMat%up1(l,n_r_max-1)=wMat%up1(l,n_r_max-1) + &
+               &                     two/(one-h)*wMat%up2(l,n_r_max-1)
+               if ( l_vr_icb .and. l==2 ) then
+                  fd_fac_bot=-dr*dr/(one-h)*wMat%up2(l,n_r_max-1)
+               end if
             else ! no slip
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
+               if ( l_vr_icb .and. l==2 ) fd_fac_bot=-two*dr*wMat%up2(l,n_r_max-1)
             end if
          end if
       end do ! Loop over \ell
@@ -3937,42 +4074,5 @@ contains
       call pMat%prepare_mat()
 
    end subroutine get_p0Mat_Rdist
-!-----------------------------------------------------------------------------
-   subroutine get_radial_flow_bc(time, m, nBC, wbc)
-
-      !  Purpose of this subroutine is to compute the boundary condition for the
-      !  radial flow at the inner and outer boundaries. This is used for the
-      !  time advance of the poloidal equation for the assembly stage or for
-      !  R-dist when the double curl form is used.
-
-       !-- Input variables:
-      real(cp), intent(in) :: time
-      integer, intent(in)  :: m
-      integer, intent(in)  :: nBC
-      !-- Output variables:
-      complex(cp), intent(out) :: wbc
-
-      if ( nBC == n_r_cmb ) then
-         if ( m == 0 ) then
-            wbc = tide_fac20 * cmplx(cos(omega_tide*time),        &
-            &                        sin(omega_tide*time), cp)
-         end if
-         if ( m == 2 ) then
-            wbc = ellip_fac_cmb *                                   &
-            &     cmplx(cos(omegaOsz_ma1*(time+tShift_ma1)),        &
-            &           sin(omegaOsz_ma1*(time+tShift_ma1)), cp) +  &
-            &     tide_fac22p * cmplx(cos(omega_tide*time),         &
-            &                         sin(omega_tide*time), cp) +   &
-            &     tide_fac22n * cmplx(cos(omega_tide*time),         &
-            &                        -sin(omega_tide*time), cp)
-         end if
-      end if
-
-      if ( nBC == n_r_icb ) then
-         wbc = ellip_fac_icb * cmplx(cos(omegaOsz_ic1*(time+tShift_ic1)),      &
-         &                           sin(omegaOsz_ic1*(time+tShift_ic1)), cp)
-      end if
-
-   end subroutine get_radial_flow_bc
 !-----------------------------------------------------------------------------
 end module updateWP_mod

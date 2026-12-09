@@ -102,6 +102,7 @@ module physical_parameters
    real(cp) :: tmagcon        ! Time for magnetoconvection calculation
    real(cp) :: po             ! Poincaré number
    real(cp) :: prec_angle     ! Precession angle
+   real(cp) :: prec_fac       ! Constant prefactor entering Poincaré force
    real(cp) :: dilution_fac   ! Omega^2 d/g_top for centrifugal acceleration, named after Chandrasekhar (1987)
    real(cp) :: epsPhase       ! Cahn number for phase field equatioo
    real(cp) :: phaseDiffFac   ! Diffusion term of phase field

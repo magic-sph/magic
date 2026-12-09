@@ -8,6 +8,7 @@ module init_fields
    use parallel_mod
    use chebyshev, only: type_cheb_odd
    use finite_differences, only: type_fd
+   use mpi_transp_mod, only: type_mpitransp
    use communications, only: lo2r_one, r2lo_one, transp_R2Phi, transp_Phi2R
    use truncation, only: n_r_max, n_r_maxMag, n_r_ic_max, m_min, l_max, &
        &                 n_phi_max, n_theta_max, n_r_tot, m_max,       &
@@ -1620,7 +1621,7 @@ contains
 
       !-- Local variables
       complex(cp) :: bf_Rloc(lm_max,nRstart:nRstop), bfLM(lm_max)
-      integer :: lm,l,m,nR,nTheta,nPhi
+      integer :: nR,nTheta,nPhi
       real(cp) :: bf_spat(nlat_padded,n_phi_max)
       real(cp) :: eta_fac, a_force, b_force
 

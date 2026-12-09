@@ -18,7 +18,7 @@ module updateZ_mod
    use radial_data, only: n_r_cmb, n_r_icb, nRstart, nRstop
    use radial_functions, only: visc, or1, or2, rscheme_oc, dLvisc, beta, &
        &                       rho0, r_icb, r_cmb, r, beta, dbeta
-   use physical_parameters, only: kbotv, ktopv, prec_angle, po, oek,     &
+   use physical_parameters, only: kbotv, ktopv, prec_angle, po, oek, prec_fac, &
        &                          gammatau_gravi
    use num_param, only: AMstart, dct_counter, solve_counter
    use torsional_oscillations, only: ddzASL
@@ -329,8 +329,6 @@ contains
       integer :: nLMB2
       integer :: nR                 ! counts radial grid points
       integer :: n_r_out            ! counts cheb modes
-
-      real(cp) :: prec_fac
       real(cp) :: dom_ma, dom_ic
       integer :: l1m0          ! position of (l=1,m=0) and (l=1,m=1) in lm.
       integer :: nLMB
@@ -349,12 +347,6 @@ contains
       wimp_lin = tscheme%wimp_lin(1)
       n_max_rSchemeOc = rscheme_oc%n_max
 #endif
-
-      if ( l_precession ) then
-         prec_fac=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)
-      else
-         prec_fac = 0.0_cp
-      end if
 
       nLMBs2(1:n_procs) => lo_sub_map%nLMBs2
       sizeLMB2(1:,1:) => lo_sub_map%sizeLMB2
@@ -695,11 +687,10 @@ contains
                         rhs1(nR,2*lmB,threadid)  =aimag(work_LMloc(lm1,nR))
                         if ( l_precession .and. l1 == 1 .and. m1 == 1 ) then
                            rhs1(nR,2*lmB-1,threadid)=rhs1(nR,2*lmB-1,threadid)+ &
-                           &                         tscheme%wimp_lin(1)*       &
-                           &                         prec_fac*sin(oek*time)
-                           rhs1(nR,2*lmB,threadid)=rhs1(nR,2*lmB,threadid)-     &
-                           &                       tscheme%wimp_lin(1)*prec_fac*&
-                           &                       cos(oek*time)
+                           &                tscheme%wimp_lin(1)*prec_fac*sin(oek*time)
+
+                           rhs1(nR,2*lmB,threadid)  =rhs1(nR,2*lmB,threadid)-   &
+                           &                tscheme%wimp_lin(1)*prec_fac*cos(oek*time)
                         end if
 
                         if ( ampForce /= 0.0_cp ) then
@@ -835,16 +826,9 @@ contains
       real(cp),           intent(out) :: dom_ic, dom_ma
 
       !-- Local variables
-      real(cp) :: prec_fac
       integer :: nR, lm_start, lm_stop, lm, l, m, l1m1, l1m0
       real(cp) :: wimp_lin
       wimp_lin = tscheme%wimp_lin(1)
-
-      if ( l_precession ) then
-         prec_fac=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)
-      else
-         prec_fac=0.0_cp
-      end if
 
       !-- LU factorisation of the matrix if needed
       if ( .not. lZmat(1) ) then
@@ -902,7 +886,7 @@ contains
 #endif
             do nR=nRstart,nRstop
                z_ghost(l1m1,nR)=z_ghost(l1m1,nR)+wimp_lin*prec_fac* &
-               &                cmplx(sin(oek*time),cos(oek*time),cp)
+               &                cmplx(sin(oek*time),-cos(oek*time),cp)
             end do
 #ifdef WITH_OMP_GPU
             !$omp end target teams distribute parallel do
@@ -1197,7 +1181,7 @@ contains
       real(cp) :: angular_moment_ma(3)! x,y,z component of mantle angular mom.
       complex(cp), allocatable :: z10(:), z11(:)
       complex(cp) :: corr_l1m0, corr_l1m1, Dif
-      real(cp) :: r_E_2, nomi, dL, prec_fac
+      real(cp) :: r_E_2, nomi, dL
       logical :: l_in_cheb
       integer :: n_r, lm, start_lm, stop_lm, n_r_bot, n_r_top, i
       integer :: lmStart_00, l1, m1, l1m0, l1m1
@@ -1216,11 +1200,6 @@ contains
       !$omp target enter data map(alloc: z10, z11, ddzASL_loc)
 #endif
 
-      if ( l_precession ) then
-         prec_fac=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)
-      else
-         prec_fac = 0.0_cp
-      end if
 
       if ( present(l_in_cheb_space) ) then
          l_in_cheb = l_in_cheb_space
@@ -1441,8 +1420,8 @@ contains
 
                dzdt%impl(lm,n_r,istage)=Dif
                if ( l_precession .and. l1==1 .and. m1==1 ) then
-                  dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_fac*cmplx( &
-                  &                        sin(oek*time),-cos(oek*time),kind=cp)
+                  dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_fac* &
+                  &                        cmplx(sin(oek*time),-cos(oek*time),cp)
                end if
                if ( ampForce /= 0.0_cp ) then
                   dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage) + &
@@ -1567,7 +1546,7 @@ contains
       real(cp) :: angular_moment_ma(3)! x,y,z component of mantle angular mom.
       complex(cp) :: z10(nRstart:nRstop), z11(nRstart:nRstop)
       complex(cp) :: corr_l1m0, corr_l1m1, Dif
-      real(cp) :: r_E_2, nomi, dL, prec_fac
+      real(cp) :: r_E_2, nomi, dL
       integer :: n_r, lm, start_lm, stop_lm, i
       integer :: l, m, l1m0, l1m1
       complex(cp), allocatable :: work_Rloc(:,:)
@@ -1579,11 +1558,6 @@ contains
       !$omp target update to(work_Rloc)
 #endif
 
-      if ( l_precession ) then
-         prec_fac=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)
-      else
-         prec_fac = 0.0_cp
-      end if
 
 #ifdef WITH_OMP_GPU
       start_lm=1; stop_lm=lm_max
@@ -1750,8 +1724,8 @@ contains
 
                   dzdt%impl(lm,n_r,istage)=Dif
                   if ( l_precession .and. l==1 .and. m==1 ) then
-                     dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_fac*cmplx( &
-                     &                        sin(oek*time),-cos(oek*time),kind=cp)
+                     dzdt%impl(lm,n_r,istage)=dzdt%impl(lm,n_r,istage)+prec_fac* &
+                     &                        cmplx(sin(oek*time),-cos(oek*time),cp)
                   end if
                end if
             end do

@@ -527,11 +527,15 @@ contains
       logical, intent(in) :: lDeriv, lGeosCalc, lHemiCalc
 
       !-- Local variables
+      logical :: l_moving_bc ! Boundary with prescribed radial motion
       integer :: nPhi
 #ifdef WITH_OMP_GPU
       integer :: nLat
       nLat = 0
 #endif
+
+      l_moving_bc = nBc > 0 .and. ( ( nR == n_r_cmb .and. l_vr_cmb ) .or. &
+      &                             ( nR == n_r_icb .and. l_vr_icb ) )
 
       nPhi = 0
 
@@ -631,7 +635,7 @@ contains
 #endif
          end if
 
-         if ( nBc == 0 ) then ! Bulk points
+         if ( nBc == 0 .or. l_moving_bc ) then ! Bulk points or moving rigid boundary
             !-- pol, sph, tor > ur,ut,up
 #ifdef WITH_OMP_GPU
             call torpol_to_spat(dLw, dw_Rloc(:,nR),  z_Rloc(:,nR), &
@@ -801,31 +805,11 @@ contains
             call hipCheck(hipDeviceSynchronize())
 #endif
             if ( nR == n_r_cmb ) then
-               if ( l_vr_cmb ) then
-#ifdef WITH_OMP_GPU
-                  call torpol_to_spat(w_Rloc(:,nR), dw_Rloc(:,nR),  z_Rloc(:,nR), &
-                       &              this%gsa%vrc, this%gsa%vtc, this%gsa%vpc,   &
-                       &              l_R(nR),.true.)
-#else
-                  call torpol_to_spat(w_Rloc(:,nR), dw_Rloc(:,nR),  z_Rloc(:,nR), &
-                       &              this%gsa%vrc, this%gsa%vtc, this%gsa%vpc, l_R(nR))
-#endif
-               end if
                call v_rigid_boundary(nR, omega_ma, lDeriv, this%gsa%vrc,        &
                     &                this%gsa%vtc, this%gsa%vpc, this%gsa%cvrc, &
                     &                this%gsa%dvrdtc, this%gsa%dvrdpc,          &
                     &                this%gsa%dvtdpc,this%gsa%dvpdpc)
             else if ( nR == n_r_icb ) then
-               if ( l_vr_icb ) then
-#ifdef WITH_OMP_GPU
-                  call torpol_to_spat(w_Rloc(:,nR), dw_Rloc(:,nR),  z_Rloc(:,nR), &
-                       &              this%gsa%vrc, this%gsa%vtc, this%gsa%vpc,   &
-                       &              l_R(nR),.true.)
-#else
-                  call torpol_to_spat(w_Rloc(:,nR), dw_Rloc(:,nR),  z_Rloc(:,nR), &
-                       &              this%gsa%vrc, this%gsa%vtc, this%gsa%vpc, l_R(nR))
-#endif
-               end if
                call v_rigid_boundary(nR, omega_ic, lDeriv, this%gsa%vrc,      &
                     &                this%gsa%vtc, this%gsa%vpc,              &
                     &                this%gsa%cvrc, this%gsa%dvrdtc,          &

@@ -72,6 +72,16 @@ def selectField(obj, field, labTex=True, ic=False):
         else:
             label = 'xi'
         data_ic = None
+    elif field in ('density', 'rho', 'Rho'):
+        data = -obj.entropy
+        if obj.xi is not None:
+            Rinv = obj.raxi/obj.ra * obj.pr/obj.sc
+            data -= Rinv*obj.xi
+        if labTex:
+            label = r'$\rho$'
+        else:
+            label = 'rho'
+        data_ic = None
     elif field in ('phase', 'Phase'):
         data = obj.phase
         if labTex:
@@ -195,6 +205,17 @@ def selectField(obj, field, labTex=True, ic=False):
             label = r"$\xi'$"
         else:
             label = "xi'"
+        data_ic = None
+    elif field == 'rhofluct':
+        data = -obj.entropy
+        if obj.xi is not None:
+            Rinv = obj.raxi/obj.ra * obj.pr/obj.sc
+            data -= Rinv*obj.xi
+        data -= data.mean(axis=0)
+        if labTex:
+            label = r"$\rho'$"
+        else:
+            label = "rho'"
         data_ic = None
     elif field == 'prefluct':
         data = obj.pre-obj.pre.mean(axis=0)
@@ -794,26 +815,32 @@ def phideravg(data, minc=1, order=4):
     :rtype: numpy.ndarray
     """
     nphi = data.shape[0]
-    dphi = 2.*np.pi/minc/(nphi-1.)
+    if abs(data[0, ...]-data[-1, ...]).max() > 100*np.finfo(data.dtype).eps:
+        dphi = 2.*np.pi/minc/nphi
+        last_idx = -1
+        next_idx = 0
+    else:
+        dphi = 2.*np.pi/minc/(nphi-1)
+        last_idx = -2
+        next_idx = 1
     if order == 2:
         der = (np.roll(data, -1,  axis=0)-np.roll(data, 1, axis=0))/(2.*dphi)
-        der[0, ...] = (data[1, ...]-data[-2, ...])/(2.*dphi)
-        der[-1, ...] = der[0, ...]
+        der[0, ...] = (data[1, ...]-data[last_idx, ...])/(2.*dphi)
+        der[-1, ...] = (data[next_idx, ...]-data[-2, ...])/(2.*dphi)
     elif order == 4:
-        der = (   -np.roll(data,-2,axis=0) \
-               +8.*np.roll(data,-1,axis=0) \
-               -8.*np.roll(data, 1,axis=0)  \
-                  +np.roll(data, 2,axis=0)   )/(12.*dphi)
+        der = (   -np.roll(data,-2,axis=0)+8.*np.roll(data,-1,axis=0) \
+               -8.*np.roll(data, 1,axis=0)+np.roll(data, 2,axis=0)   )/(12.*dphi)
         der[1, ...] = (-data[3, ...]+8.*data[2, ...]-\
-                       8.*data[0, ...] +data[-2, ...])/(12.*dphi)
-        der[-2, ...] = (-data[0, ...]+8.*data[-1, ...]-\
+                       8.*data[0, ...] +data[last_idx, ...])/(12.*dphi)
+        der[-2, ...] = (-data[next_idx, ...]+8.*data[-1, ...]-\
                        8.*data[-3, ...]+data[-4, ...])/(12.*dphi)
         der[0, ...] = (-data[2, ...]+8.*data[1, ...]-\
+                       8.*data[last_idx, ...] +data[last_idx-1, ...])/(12.*dphi)
+        der[-1, ...] = (-data[next_idx+1, ...]+8.*data[next_idx, ...]-\
                        8.*data[-2, ...] +data[-3, ...])/(12.*dphi)
-        der[-1, ...] = der[0, ...]
     return der
 
-def rderavg(data, rad, exclude=False):
+def rderavg(data, rad, exclude=False, order=2):
     """
     Radial derivative of an input array
 
@@ -826,6 +853,8 @@ def rderavg(data, rad, exclude=False):
     :type rad: numpy.ndarray
     :param exclude: when set to True, exclude the first and last radial grid points
                     and replace them by a spline extrapolation (default is False)
+    :param order: order of the finite-difference scheme (possible values are 2 or 4)
+    :type order: int
     :type exclude: bool
     :returns: the radial derivative of the input array
     :rtype: numpy.ndarray
@@ -869,12 +898,50 @@ def rderavg(data, rad, exclude=False):
         else:
             der = np.tensordot(data, d1, axes=[2, 1])
     else:
-        denom = np.roll(grid, -1) - np.roll(grid, 1)
-        denom[0] = grid[1]-grid[0]
-        denom[-1] = grid[-1]-grid[-2]
-        der = (np.roll(data, -1,  axis=-1)-np.roll(data, 1, axis=-1))/denom
-        der[..., 0] = (data[..., 1]-data[..., 0])/(grid[1]-grid[0])
-        der[..., -1] = (data[..., -1]-data[..., -2])/(grid[-1]-grid[-2])
+        if order == 2:
+            der = np.gradient(data, grid, edge_order=2, axis=-1)
+        elif order == 4:
+            h1 = np.roll(grid,-1)-grid
+            h2 = np.roll(grid,-2)-grid
+            h_1 = grid-np.roll(grid,1)
+            h_2 = grid-np.roll(grid,2)
+            w1 = h_2*h_1*h2/(h1*(h_2+h1)*(h_1+h1)*(h2-h1))
+            w_1 = -h_2*h1*h2/(h_1*(h_2-h_1)*(h_1+h1)*(h_1+h2))
+            w2 = -h_2*h_1*h1/(h2*(h_2+h2)*(h_1+h2)*(h2-h1))
+            w_2 = h_1*h1*h2/(h_2*(h_2-h_1)*(h_2+h1)*(h_2+h2))
+            w0 = 1/h_2+1/h_1-1/h1-1/h2
+            der = w_2*np.roll(data, 2, axis=-1) + w_1*np.roll(data, 1, axis=-1) + \
+                  w0*data + w1*np.roll(data, -1, axis=-1) + w2*np.roll(data, -2, axis=-1)
+
+            # 2nd order centered schemes for ir=1 and ir=-2
+            hp = grid[2]-grid[1]
+            hm = grid[1]-grid[0]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[..., 1] = w1*data[..., 2]+w0*data[..., 1]+w_1*data[..., 0]
+
+            hp = grid[-1]-grid[-2]
+            hm = grid[-2]-grid[-3]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[..., -2] = w1*data[..., -1]+w0*data[..., -2]+w_1*data[..., -3]
+
+            # 2nd order de-center schemes for boundary points
+            h1 = grid[1]-grid[0]
+            h2 = grid[2]-grid[0]
+            w0 =-1/h1-1/h2
+            w1 = h2/(h1*(h2-h1))
+            w2 = -h1/(h2*(h2-h1))
+            der[..., 0] = w2*data[..., 2]+w1*data[..., 1]+w0*data[..., 0]
+
+            h1 = grid[-2]-grid[-1]
+            h2 = grid[-3]-grid[-1]
+            w0 =-1/h1-1/h2
+            w1 = h2/(h1*(h2-h1))
+            w2 = -h1/(h2*(h2-h1))
+            der[..., -1] = w2*data[..., -3]+w1*data[..., -2]+w0*data[..., -1]
 
     return der
 
@@ -903,37 +970,75 @@ def thetaderavg(data, colat=None, order=4):
     else:
         th = colat
 
+    if order == 2:  # Weight factors for inner points on an irregular grid
+        hp = np.roll(th,-1)-th
+        hm = th-np.roll(th,1)
+        w_1 = -hp/(hm*(hm+hp))
+        w0 = 1/hm-1/hp
+        w1 = hm/(hp*(hm+hp))
+        w2 = np.zeros_like(w1)
+        w_2 = np.zeros_like(w1)
+    elif order == 4:
+        h1 = np.roll(th,-1)-th
+        h2 = np.roll(th,-2)-th
+        h_1 = th-np.roll(th,1)
+        h_2 = th-np.roll(th,2)
+        w1 = h_2*h_1*h2/(h1*(h_2+h1)*(h_1+h1)*(h2-h1))
+        w_1 = -h_2*h1*h2/(h_1*(h_2-h_1)*(h_1+h1)*(h_1+h2))
+        w2 = -h_2*h_1*h1/(h2*(h_2+h2)*(h_1+h2)*(h2-h1))
+        w_2 = h_1*h1*h2/(h_2*(h_2-h_1)*(h_2+h1)*(h_2+h2))
+        w0 = 1/h_2+1/h_1-1/h1-1/h2
+
     if len(data.shape) == 3: # 3-D
-        if order == 2:
-            der = (np.roll(data,-1,axis=1)-np.roll(data,1,axis=1)) / \
-                  (np.roll(th[None, :, None],-1)-np.roll(th[None, :, None],1))
-            der[:, 0, :] = (data[:, 1, :]-data[:, 0, :])/(th[1]-th[0])
-            der[:, -1, :] = (data[:, -1, :]-data[:, -2, :])/(th[-1]-th[-2])
-        elif order == 4:
-            der = (-np.roll(data,-2,axis=1)+8.*np.roll(data,-1,axis=1) \
-                   -8.*np.roll(data, 1,axis=1)+np.roll(data, 2,axis=1)) / \
-                  (-np.roll(th[None, :, None],-2)+8*np.roll(th[None, :, None],-1) \
-                   -8*np.roll(th[None, :, None],1)+np.roll(th[None, :, None],2))
-            der[:, 1, :] = (data[:, 2, :]-data[:, 0, :])/(th[2]-th[0])
-            der[:, -2, :] = (data[:, -1, :]-data[:, -3, :])/(th[-1]-th[-3])
-            der[:, 0, :] = (data[:, 1, :]-data[:, 0, :])/(th[1]-th[0])
-            der[:, -1, :] = (data[:, -1, :]-data[:, -2, :])/(th[-1]-th[-2])
+        der = w_2[None, :, None]*np.roll(data, 2,axis=1) + \
+              w_1[None, :, None]*np.roll(data, 1,axis=1) + \
+              w0[None, :, None]*data + \
+              w1[None, :, None]*np.roll(data, -1,axis=1) + \
+              w2[None, :, None]*np.roll(data, -2,axis=1)
+        if order == 4:
+            # 2nd order on itheta=1 and -2:
+            hp = th[2]-th[1]
+            hm = th[1]-th[0]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[:, 1, :] = w1*data[:, 2, :]+w0*data[:, 1, :]+w_1*data[:, 0, :]
+            der[:, -2, :] = -w_1*data[:, -1, :]-w0*data[:, -2, :]-w1*data[:, -3, :]
+
+        # 2nd order on the end points
+        h1 = th[1]-th[0]
+        h2 = th[2]-th[0]
+        w0 =-1/h1-1/h2
+        w1 = h2/(h1*(h2-h1))
+        w2 = -h1/(h2*(h2-h1))
+        der[:, 0, :] = w2*data[:, 2, :]+w1*data[:, 1, :]+w0*data[:, 0, :]
+        der[:, -1, :] = -w2*data[:, -3, :]-w1*data[:, -2, :]-w0*data[:, -1, :]
 
     elif len(data.shape) == 2: #2-D
-        if order == 2:
-            der = (np.roll(data,-1,axis=0)-np.roll(data,1,axis=0)) / \
-                  (np.roll(th[:, None],-1)-np.roll(th[:, None],1))
-            der[0, :] = (data[1, :]-data[0, :])/(th[1]-th[0])
-            der[-1, :] = (data[-1, :]-data[-2, :])/(th[-1]-th[-2])
-        elif order == 4:
-            der = (-np.roll(data,-2,axis=0)+8.*np.roll(data,-1,axis=0)-\
-                  8.*np.roll(data,1,axis=0)+np.roll(data,2,axis=0)) / \
-                  (-np.roll(th[:, None],-2)+8*np.roll(th[:, None],-1)-\
-                   8.*np.roll(th[:, None],1)+np.roll(th[:, None],2))
-            der[1, :] = (data[2, :]-data[0, :])/(th[2]-th[0])
-            der[-2, :] = (data[-1, :]-data[-3, :])/(th[-1]-th[-3])
-            der[0, :] = (data[1, :]-data[0, :])/(th[1]-th[0])
-            der[-1, :] = (data[-1, :]-data[-2, :])/(th[-1]-th[-2])
+        der = w_2[:, None]*np.roll(data, 2, axis=0) + \
+              w_1[:, None]*np.roll(data, 1, axis=0) + \
+              w0[:, None]*data + \
+              w1[:, None]*np.roll(data, -1, axis=0) + \
+              w2[:, None]*np.roll(data, -2, axis=0)
+        if order == 4:
+            # 2nd order on itheta=1 and -2:
+            hp = th[2]-th[1]
+            hm = th[1]-th[0]
+            w_1 = -hp/(hm*(hm+hp))
+            w0 = 1/hm-1/hp
+            w1 = hm/(hp*(hm+hp))
+            der[1, :] = w1*data[2, :]+w0*data[1, :]+w_1*data[0, :]
+            # Symmetric grid spacing:
+            der[-2, :] = -w_1*data[-1, :]-w0*data[-2, :]-w1*data[-3, :]
+
+        # Second-order on the end points
+        h1 = th[1]-th[0]
+        h2 = th[2]-th[0]
+        w0 =-1/h1-1/h2
+        w1 = h2/(h1*(h2-h1))
+        w2 = -h1/(h2*(h2-h1))
+        der[0, :] = w2*data[2, :]+w1*data[1, :]+w0*data[0, :]
+        der[-1, :] = -w2*data[-3, :]-w1*data[-2, :]-w0*data[-1, :]
 
     return der
 
@@ -970,7 +1075,7 @@ def zderavg(data, rad, colat=None, exclude=False):
     if len(data.shape) == 3:  # 3-D
         thmD = th[None, :, None]
     elif len(data.shape) == 2:  # 2-D
-        thmD = th[None, :]
+        thmD = th[:, None]
 
     dtheta = thetaderavg(data, colat=colat)
     dr = rderavg(data, rad, exclude)

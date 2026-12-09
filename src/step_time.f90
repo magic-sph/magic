@@ -23,6 +23,7 @@ module step_time_mod
        &                  n_r_icb, n_r_cmb
    use radial_der, only: get_dr_Rloc, get_ddr_Rloc, exch_ghosts, bulk_to_ghost
    use radial_functions, only: rscheme_oc
+   use special, only: l_vr_cmb, l_vr_icb, h_tide, get_tide
    use logic, only: l_mag, l_mag_LF, l_dtB, l_RMS, l_hel, l_TO,        &
        &            l_TOmovie, l_r_field, l_cmb_field, l_HTmovie,      &
        &            l_DTrMagSpec, lVerbose, l_b_nl_icb, l_par,         &
@@ -35,11 +36,13 @@ module step_time_mod
        &            l_packed_transp, l_rot_ic, l_rot_ma, l_cond_ma,    &
        &            l_parallel_solve, l_mag_par_solve, l_phase_field,  &
        &            l_onset, l_geosMovie, l_phaseMovie, l_dtphaseMovie
-   use init_fields, only: omega_ic1, omega_ma1
+   use init_fields, only: omega_ic1, omega_ma1, omegaOsz_ma1, tShift_ma1, &
+       &                  omegaOsz_ic1, tShift_ic1
    use radialLoop, only: radialLoopG
    use LMLoop_mod, only: LMLoop, finish_explicit_assembly, assemble_stage, &
        &                 finish_explicit_assembly_Rdist, LMLoop_Rdist,     &
        &                 assemble_stage_Rdist
+   use special, only: update_wbc
    use signals_mod, only: initialize_signals, check_signals
    use graphOut_mod, only: open_graph_file, close_graph_file
    use output_data, only: tag, n_graph_step, n_graphs, dt_graph, t_graph, &
@@ -1636,6 +1639,14 @@ contains
             end if
 #endif
 
+            !-- Boundary values for this stage (they still hold their values at
+            !-- timeLast for start_from_another_scheme above)
+            if ( abs(h_tide) > 0.0_cp ) call get_tide(timeStage)
+            if ( l_vr_cmb .or. l_vr_icb ) then
+               call update_wbc(timeStage, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, &
+                    &          tShift_ma1)
+            end if
+
             !---------------
             !-- LM Loop (update routines)
             !---------------
@@ -1807,6 +1818,11 @@ contains
          !-- Assembly stage of IMEX-RK (if needed)
          !----------------------------
          if ( tscheme%l_assembly ) then
+            if ( abs(h_tide) > 0.0_cp ) call get_tide(time)
+            if ( l_vr_cmb .or. l_vr_icb ) then
+               call update_wbc(timeStage, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, &
+                    &          tShift_ma1)
+            end if
             if ( l_parallel_solve ) then
 #ifdef WITH_OMP_GPU
                if ( l_phase_field ) then

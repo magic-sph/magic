@@ -46,6 +46,46 @@ The resultant prescribed mantle rotation rate is computed as:
 
 * **ellipticity_cmb** (default :f:var:`ellipticity_cmb=0.0 <ellipticity_cmb>`) is a real which defines the ellipticity of the outer boundary. This is used together with ``omega_ma1`` and ``omegaOsz_ma1`` to represent the effect of a librating ellipsoidal boundary using a radial flow boundary condition.
 
+.. _secTides:
+
+**Eccentricity tides**
+
+The following parameters prescribe the tidal deformation of the outer boundary
+due to an eccentric orbit, following the decomposition of the tidal potential
+of `Ogilvie (2014) <https://doi.org/10.1146/annurev-astro-081913-035941>`_.
+The time-dependent displacement of the boundary enters through a radial flow boundary
+condition on the :math:`\ell=2` modes. Each component :math:`(\ell,m,n)=(2,m,n)`
+oscillates at the frequency
+
+.. math::
+   \hat{\omega} = n\,\omega_{orb} - m\,\Omega
+
+in the rotating frame, with :math:`\Omega` the rotation rate.
+
+* **h_tide** (default :f:var:`h_tide=0.0 <h_tide>`) is a real which defines the maximum radial displacement of the outer boundary, each component is scaled accordingly. Tides are switched on when ``h_tide`` is non zero.
+
+* **ecc_tide** (default :f:var:`ecc_tide=0.0 <ecc_tide>`) is a real which defines the orbital eccentricity. It sets the relative amplitudes of the components.
+
+* **omega_orb** (default :f:var:`omega_orb=0.0 <omega_orb>`) is a real which defines the orbital mean motion :math:`\omega_{orb}`.
+
+* **tide_comp** (default: all components) is an array of up to four integers which selects the tidal components with their :math:`(\ell,m,n)` codes:
+
+ +------+--------------------+--------------------------------+
+ | Code | :math:`(\ell,m,n)` | Frequency :math:`\hat{\omega}` |
+ +======+====================+================================+
+ | 201  | (2,0,1)            | :math:`\omega_{orb}`           |
+ +------+--------------------+--------------------------------+
+ | 221  | (2,2,1)            | :math:`\omega_{orb}-2\Omega`   |
+ +------+--------------------+--------------------------------+
+ | 222  | (2,2,2)            | :math:`2(\omega_{orb}-\Omega)` |
+ +------+--------------------+--------------------------------+
+ | 223  | (2,2,3)            | :math:`3\omega_{orb}-2\Omega`  |
+ +------+--------------------+--------------------------------+
+
+ Components with :math:`\hat{\omega}=0` are static and are not included.
+
+* **l2_h2_ratio** (default :f:var:`l2_h2_ratio=0.0 <l2_h2_ratio>`) is a real which defines the ratio of the Love numbers :math:`l_2/h_2`, thus prescribing the lateral motion of the outer boundary relative to its radial motion. It requires a no-slip outer boundary (``ktopv=2``).
+
 The following defines the parameters when one wants to excite inertial modes in
 the system artificially using a method similar to `Rieutord et. al 2012
 <http://dx.doi.org/10.1103/PhysRevE.86.026304>`_ .

@@ -192,7 +192,7 @@ contains
 #ifdef WITH_OMP_GPU
          !$omp target update to(dummy)
 #endif
-         call prepareW_FD(0.0_cp, tscheme, dummy, .false.)
+         call prepareW_FD(tscheme, dummy, .false.)
 #ifdef WITH_OMP_GPU
          !$omp target update from(dummy)
 #endif
@@ -312,7 +312,7 @@ contains
 
       if ( l_heat .and. .not. l_single_matrix .and. l_update_s ) then
          PERFON('up_S')
-         call updateS( time, s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme )
+         call updateS( s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme )
          PERFOFF
       end if
 
@@ -351,16 +351,16 @@ contains
             end if
 #endif
             call upWP_counter%start_count()
-            call updateWPS( time, w_LMloc, dw_LMloc, ddw_LMloc, z10, dwdt, &
+            call updateWPS( w_LMloc, dw_LMloc, ddw_LMloc, z10, dwdt,       &
                  &          p_LMloc, dp_LMloc, dpdt, s_LMloc, ds_LMloc,    &
                  &          dsdt, tscheme, lRmsNext )
             call upWP_counter%stop_count()
          else
             PERFON('up_WP')
             call upWP_counter%start_count()
-            call updateWP( time, s_LMloc, xi_LMLoc, w_LMloc, dw_LMloc, &
-                 &         ddw_LMloc, dwdt, p_LMloc, dp_LMloc, dpdt,   &
-                 &         tscheme, lRmsNext, lPressNext )
+            call updateWP( s_LMloc, xi_LMLoc, w_LMloc, dw_LMloc, ddw_LMloc,  &
+                 &         dwdt, p_LMloc, dp_LMloc, dpdt, tscheme, lRmsNext, &
+                 &         lPressNext )
             call upWP_counter%stop_count()
             PERFOFF
          end if
@@ -487,7 +487,7 @@ contains
          !$omp target update to(p0_ghost)
          !$omp target update to(dwdt)
 #endif
-         call prepareW_FD(time, tscheme, dwdt, lPress)
+         call prepareW_FD(tscheme, dwdt, lPress)
 #ifdef WITH_OMP_GPU
          !$omp target update from(p0_ghost)
          !$omp target update from(w_ghost)
@@ -570,7 +570,7 @@ contains
             !$omp target update to(phi_Rloc)
          end if
 #endif
-         call updateS_FD(time, s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
+         call updateS_FD(s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
 #ifdef WITH_OMP_GPU
          !$omp target update from(s_Rloc, ds_Rloc, dsdt)
 #endif
@@ -951,8 +951,7 @@ contains
                !$omp target update to(phi_LMloc)
             end if
 #endif
-            call assemble_entropy(time, s_LMloc, ds_LMloc, dsdt, phi_LMloc, &
-                 &                tscheme)
+            call assemble_entropy(s_LMloc, ds_LMloc, dsdt, phi_LMloc, tscheme)
 #ifdef WITH_OMP_GPU
             !$omp target update from(s_LMloc, ds_LMloc, dsdt)
 #endif
@@ -963,8 +962,8 @@ contains
             !$omp target update to(s_LMloc, xi_LMLoc)
             !$omp target update to(dwdt, dpdt, w_LMloc, dw_LMloc, ddw_LMloc, p_LMloc, dp_LMloc)
 #endif
-            call assemble_pol(time, s_LMloc, xi_LMloc, w_LMloc, dw_LMloc, ddw_LMloc,  &
-                 &            p_LMloc, dp_LMloc, dwdt, dpdt, dpdt%expl(:,:,1),        &
+            call assemble_pol(s_LMloc, xi_LMloc, w_LMloc, dw_LMloc, ddw_LMloc,  &
+                 &            p_LMloc, dp_LMloc, dwdt, dpdt, dpdt%expl(:,:,1),  &
                  &            tscheme, lPressNext, lRmsNext)
 #ifdef WITH_OMP_GPU
             !$omp target update from(dwdt, dpdt, w_LMloc, dw_LMloc, ddw_LMloc, p_LMloc, dp_LMloc)
@@ -1061,7 +1060,7 @@ contains
             !$omp target update to(phi_Rloc)
          end if
 #endif
-         call assemble_entropy_Rloc(time, s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
+         call assemble_entropy_Rloc(s_Rloc, ds_Rloc, dsdt, phi_Rloc, tscheme)
 #ifdef WITH_OMP_GPU
          !$omp target update from(s_Rloc, ds_Rloc, dsdt)
          !$omp target update from(s_ghost)
@@ -1072,8 +1071,8 @@ contains
 #ifdef WITH_OMP_GPU
          !$omp target update to(dwdt, dpdt, w_Rloc, dw_Rloc, ddw_Rloc, p_Rloc, dp_Rloc)
 #endif
-         call assemble_pol_Rloc(time, block_sze, nblocks, w_Rloc, dw_Rloc, ddw_Rloc,   &
-              &                 p_Rloc, dp_Rloc, dwdt, dpdt%expl(:,:,1), tscheme,      &
+         call assemble_pol_Rloc(block_sze, nblocks, w_Rloc, dw_Rloc, ddw_Rloc,    &
+              &                 p_Rloc, dp_Rloc, dwdt, dpdt%expl(:,:,1), tscheme, &
               &                 lPressNext,  lRmsNext)
 #ifdef WITH_OMP_GPU
          !$omp target update from(w_ghost)
