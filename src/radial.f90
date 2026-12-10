@@ -84,6 +84,7 @@ module radial_functions
    real(cp), public :: r_cmb                     ! OC radius
    real(cp), public :: r_icb                     ! IC radius
    real(cp), public :: r_surface                 ! Surface radius for extrapolation in units of (r_cmb-r_icb)
+   real(cp), public :: dscond_cmb=0.0_cp       ! dr (fixed value) or ddr (fixed flux) of the conducting state at the CMB
 
    !-- arrays for buoyancy, depend on Ra and Pr:
    real(cp), public, allocatable :: rgrav(:)     ! Buoyancy term `dtemp0/Di`

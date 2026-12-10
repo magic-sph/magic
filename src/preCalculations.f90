@@ -43,15 +43,14 @@ module preCalculations
        &                          ktops, kbots, interior_model, r_LCR,     &
        &                          n_r_LCR, mode, tmagcon, oek, Bn, imagcon,&
        &                          ktopxi, kbotxi, epscxi, epscxi0, sc, osc,&
-       &                          ChemFac, raxi, Po, prec_angle
+       &                          ChemFac, raxi, Po, prec_angle, prec_fac
    use horizontal_data, only: horizontal
    use integration, only: rInt_R
    use useful, only: logWrite, abortRun
    use special, only: l_curr, fac_loop, loopRadRatio, amp_curr, Le, n_imp, &
        &              l_imp, ellipticity_cmb, ellip_fac_cmb,               &
        &              ellipticity_icb, ellip_fac_icb,                      &
-       &              tide_fac20, tide_fac22p, tide_fac22n,                &
-       &              amp_tide, l_vr_bc
+       &              tide_coeff, h_tide, get_tidal_components
    use time_schemes, only: type_tscheme
 
 #ifdef WITH_OMP_GPU
@@ -85,7 +84,6 @@ contains
       character(len=76) :: fileName
       character(len=80) :: message
       real(cp) :: mom(n_r_max)
-      real(cp) :: y20_norm, y22_norm
 
       !-- Determine scales depending on n_tScale,n_lScale :
       if ( n_tScale == 0 ) then
@@ -171,7 +169,12 @@ contains
 
       oek = CorFac
 
-      if ( l_precession ) CorFac = CorFac*(one+po*cos(prec_angle))
+      if ( l_precession ) then
+         prec_fac=sqrt(8.0_cp*pi*third)*po*oek*oek*sin(prec_angle)
+         CorFac = CorFac*(one+po*cos(prec_angle))
+      else
+         prec_fac=0.0_cp
+      end if
 
       ! Note: BuoFac is the factor used in front of the buoyancy force.
       !       In the scaling used here its
@@ -776,31 +779,22 @@ contains
       n_s_max = n_r_max+int(r_icb*n_r_max)
       n_s_max = int(sDens*n_s_max)
 
-      if (l_vr_bc) then
-         if ( ellipticity_cmb /= 0.0_cp ) then
-            ellip_fac_cmb=-two*r_cmb**3*ellipticity_cmb*omega_ma1*omegaOsz_ma1/6.0_cp
-         else
-            ellip_fac_cmb=0.0_cp
-         end if
+      if ( ellipticity_cmb /= 0.0_cp ) then
+         ellip_fac_cmb=-two*r_cmb**3*ellipticity_cmb*omega_ma1*omegaOsz_ma1/6.0_cp
+      else
+         ellip_fac_cmb=0.0_cp
+      end if
 
-         if ( ellipticity_icb /= 0.0_cp ) then
-            ellip_fac_icb=-two*r_icb**3*ellipticity_icb*omega_ic1*omegaOsz_ic1/6.0_cp
-         else
-            ellip_fac_icb=0.0_cp
-         end if
+      if ( ellipticity_icb /= 0.0_cp ) then
+         ellip_fac_icb=-two*r_icb**3*ellipticity_icb*omega_ic1*omegaOsz_ic1/6.0_cp
+      else
+         ellip_fac_icb=0.0_cp
+      end if
 
-         if ( amp_tide /= 0.0_cp ) then
-            ! 6 factor = l*(l+1) for l=2
-            y20_norm = 0.5_cp  * sqrt(5.0_cp/pi) * 6.0_cp / r_cmb**2
-            y22_norm = 0.25_cp * sqrt(7.5_cp/pi) * 6.0_cp / r_cmb**2
-            tide_fac22n = 0.5_cp * amp_tide / y22_norm ! Needs a half factor, (2,2,3) mode
-            tide_fac22p = tide_fac22n / 7.0_cp  ! (2,2,1) mode of Ogilvie 2014
-            tide_fac20  = 4.0_cp/7.0_cp * amp_tide / y20_norm ! (2,0,1) mode of Ogilvie 2014
-         else
-            tide_fac20  = 0.0_cp
-            tide_fac22p = 0.0_cp
-            tide_fac22n = 0.0_cp
-         end if
+      !-- Tidal components (l=2,m,n) selected in tide_comp
+      call get_tidal_components(oek)
+      if ( h_tide /= 0.0_cp .and. all(tide_coeff(:) == 0.0_cp) ) then
+         call abortRun('! h_tide /= 0 but no time-dependent tidal component is selected!')
       end if
 
       !-- From radial_data

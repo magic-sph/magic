@@ -596,7 +596,7 @@ contains
       real(cp), intent(in) :: z ! grid points where approximations are to be accurate
       integer,  intent(in) :: nd ! dimension of ``x`` and ``c``
       integer,  intent(in) :: m  ! highest deriative for which weights are sought
-      real(cp), intent(in) :: x(0:nd) ! hrid point locations
+      real(cp), intent(in) :: x(0:nd) ! grid point locations
 
       !-- Output:
       real(cp), intent(out) :: c(0:nd, 0:m) ! weights at grid locations x(0:n) for derivatives of order 0:m

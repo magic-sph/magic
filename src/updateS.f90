@@ -16,10 +16,11 @@ module updateS_mod
    use truncation, only: n_r_max, lm_max, l_max
    use radial_data, only: n_r_cmb, n_r_icb, nRstart, nRstop
    use radial_functions, only: orho1, or1, or2, beta, dentropy0, rscheme_oc,  &
-       &                       kappa, dLkappa, dLtemp0, temp0, r, l_R
-   use physical_parameters, only: opr, kbots, ktops, stef, radratio
-   use num_param, only: dct_counter, solve_counter, up1_counter, up2_counter, up3_counter, up4_counter
-   use special, only: amp_tide, omega_tide, tide_fac20, tide_fac22p, tide_fac22n
+       &                       kappa, dLkappa, dLtemp0, temp0, r, l_R, dscond_cmb
+   use physical_parameters, only: opr, kbots, ktops, stef
+   use num_param, only: dct_counter, solve_counter, up1_counter, up2_counter, &
+       &                up3_counter, up4_counter
+   use special, only: tide_disp20, tide_disp22, l_vr_cmb
    use init_fields, only: tops, bots
    use blocking, only: lo_map, lo_sub_map, llm, ulm, st_map
    use horizontal_data, only: hdif_S
@@ -231,7 +232,7 @@ contains
 
    end subroutine finalize_updateS
 !------------------------------------------------------------------------------
-   subroutine updateS(time, s, ds, dsdt, phi, tscheme)
+   subroutine updateS(s, ds, dsdt, phi, tscheme)
       !
       !  Updates the entropy field s and its radial derivative.
       !
@@ -239,7 +240,6 @@ contains
       !-- Input of variables:
       class(type_tscheme), intent(in) :: tscheme
       complex(cp),         intent(in) :: phi(llm:ulm,n_r_max) ! Phase field
-      real(cp),            intent(in) :: time
 
       !-- Input/output of scalar fields:
       complex(cp),       intent(inout) :: s(llm:ulm,n_r_max) ! Entropy
@@ -347,15 +347,12 @@ contains
          tmp_LMloc(1,lm)      =tops(l1,m1)
          tmp_LMloc(n_r_max,lm)=bots(l1,m1)
 
-         if (amp_tide /= 0.0_cp) then
-            if (l1 == 2 .and. m1 == 0) then
-               tmp_LMloc(1,lm)=tmp_LMloc(1,lm)+radratio/omega_tide*tide_fac20*&
-               &               6.0_cp/r_cmb**2*sin(omega_tide*time)
+         if ( l_vr_cmb ) then
+            if ( l1 == 2 .and. m1 == 0 ) then
+               tmp_LMloc(1,lm)=tmp_LMloc(1,lm)-dscond_cmb*tide_disp20
             end if
-            if (l1 == 2 .and. m1 == 2) then
-               tmp_LMloc(1,lm)=tmp_LMloc(1,lm)+radratio/omega_tide*6.0_cp/r_cmb**2   &
-               &               *(tide_fac22p+tide_fac22n)*cmplx(sin(omega_tide*time),&
-               &               cos(omega_tide*time),cp)
+            if ( l1 == 2 .and. m1 == 2 ) then
+               tmp_LMloc(1,lm)=tmp_LMloc(1,lm)-dscond_cmb*tide_disp22
             end if
          end if
       end do
@@ -428,22 +425,13 @@ contains
             rhs1(n_r_max,2*lm-1,0)= real(bots(l1,m1))
             rhs1(n_r_max,2*lm,0)  =aimag(bots(l1,m1))
 
-            if (amp_tide /= 0.0_cp) then
-               if (l1 == 2 .and. m1 == 0) then
-                  rhs1(1,2*lm-1,0) = rhs1(1,2*lm-1,0)                      &
-                  & + radratio/omega_tide * tide_fac20 * 6.0_cp/r_cmb**2   &
-                  & * sin(omega_tide * time)
+            if ( l_vr_cmb ) then
+               if ( l1 == 2 .and. m1 == 0 ) then
+                  rhs1(1,2*lm-1,0)=rhs1(1,2*lm-1,0)-dscond_cmb*tide_disp20
                end if
-
-               if (l1 == 2 .and. m1 == 2) then
-                  rhs1(1,2*lm-1,0) = rhs1(1,2*lm-1,0)           &
-                  &  + radratio/omega_tide * 6.0_cp/r_cmb**2    &
-                  &  * (tide_fac22p + tide_fac22n)              &
-                  &  * sin(omega_tide * time)
-                  rhs1(1,2*lm,0)   = rhs1(1,2*lm,0)             &
-                  & + radratio/omega_tide * 6.0_cp/r_cmb**2     &
-                  & * (-tide_fac22p + tide_fac22n)              &
-                  & * cos(omega_tide * time)
+               if ( l1 == 2 .and. m1 == 2 ) then
+                  rhs1(1,2*lm-1,0)=rhs1(1,2*lm-1,0)-dscond_cmb*real(tide_disp22)
+                  rhs1(1,2*lm,0)=rhs1(1,2*lm,0)-dscond_cmb*aimag(tide_disp22)
                end if
             end if
 
@@ -546,23 +534,16 @@ contains
                rhs1(1,2*lm,threadid)        =aimag(tops(l1,m1))
                rhs1(n_r_max,2*lm-1,threadid)= real(bots(l1,m1))
                rhs1(n_r_max,2*lm,threadid)  =aimag(bots(l1,m1))
-
-               if (amp_tide /= 0.0_cp) then
-                  if (l1 == 2 .and. m1 == 0) then
-                     rhs1(1,2*lm-1,threadid) = rhs1(1,2*lm-1,threadid)        &
-                     & + radratio/omega_tide * tide_fac20 * 6.0_cp/r_cmb**2   &
-                     & * sin(omega_tide * time)
+               if ( l_vr_cmb ) then
+                  if ( l1 == 2 .and. m1 == 0 ) then
+                     rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)- &
+                     &                       dscond_cmb*tide_disp20
                   end if
-
-                  if (l1 == 2 .and. m1 == 2) then
-                     rhs1(1,2*lm-1,threadid) = rhs1(1,2*lm-1,threadid)       &
-                     &  + radratio/omega_tide * 6.0_cp/r_cmb**2              &
-                     &  * (tide_fac22p + tide_fac22n)                        &
-                     &  * sin(omega_tide * time)
-                     rhs1(1,2*lm,threadid)   = rhs1(1,2*lm,threadid)         &
-                     & + radratio/omega_tide * 6.0_cp/r_cmb**2               &
-                     & * (-tide_fac22p + tide_fac22n)                        &
-                     & * cos(omega_tide * time)
+                  if ( l1 == 2 .and. m1 == 2 ) then
+                     rhs1(1,2*lm-1,threadid)=rhs1(1,2*lm-1,threadid)- &
+                     &                       dscond_cmb*real(tide_disp22)
+                     rhs1(1,2*lm,threadid)=rhs1(1,2*lm,threadid)- &
+                     &                     dscond_cmb*aimag(tide_disp22)
                   end if
                end if
 
@@ -652,7 +633,7 @@ contains
 
    end subroutine updateS
 !------------------------------------------------------------------------------
-   subroutine prepareS_FD(tscheme, dsdt, phi, time)
+   subroutine prepareS_FD(tscheme, dsdt, phi)
       !
       ! This subroutine is used to assemble the r.h.s. of the entropy equation
       ! when parallel F.D solvers are used. Boundary values are set here.
@@ -661,14 +642,12 @@ contains
       !-- Input of variables:
       class(type_tscheme), intent(in) :: tscheme
       complex(cp),         intent(in) :: phi(lm_max,nRstart:nRstop)
-      real(cp),            intent(in), optional :: time ! Optional to allow for testLM
 
       !-- Input/output of scalar fields:
       type(type_tarray), intent(inout) :: dsdt
 
       !-- Local variables
       integer :: nR, lm_start, lm_stop, lm, l, m
-      complex(cp):: sBC
 
       !-- LU factorisation of the matrix if needed
       if ( .not. lSmat(0) ) then
@@ -713,15 +692,26 @@ contains
             l = st_map%lm2l(lm)
             m = st_map%lm2m(lm)
             if ( ktops == 1 ) then ! Fixed temperature
-               if (amp_tide /= 0.0_cp .and. l == 2 .and. present(time)) then ! Check if this is testLM
-                  call get_vr_temp_bc(time, m, sBC)
-               else
-                  sBC = zero
+               s_ghost(lm,nR)=tops(l,m)
+               if ( l_vr_cmb ) then
+                  if ( l == 2 .and. m == 0 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-dscond_cmb*tide_disp20
+                  end if
+                  if ( l == 2 .and. m == 2 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-dscond_cmb*tide_disp22
+                  end if
                end if
-               s_ghost(lm,nR)=tops(l,m) + sBC
             else ! Fixed flux
                !TBD
                s_ghost(lm,nR)=s_ghost(lm,nR)+fd_fac_top(l)*tops(l,m)
+               if ( l_vr_cmb ) then
+                  if ( l == 2 .and. m == 0 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-fd_fac_top(l)*dscond_cmb*tide_disp20
+                  end if
+                  if ( l == 2 .and. m == 2 ) then
+                     s_ghost(lm,nR)=s_ghost(lm,nR)-fd_fac_top(l)*dscond_cmb*tide_disp22
+                  end if
+               end if
                !s_ghost(lm,nR)=tops(l,m)
             end if
             s_ghost(lm,nR-1)=zero ! Set ghost zone to zero
@@ -812,6 +802,14 @@ contains
                l = st_map%lm2l(lm)
                m = st_map%lm2m(lm)
                sg(lm,nRstart-1)=sg(lm,nRstart+1)-two*dr*tops(l,m)
+               if ( l_vr_cmb ) then
+                  if ( l == 2 .and. m == 0 ) then
+                     sg(lm,nRstart-1)=sg(lm,nRstart-1)+two*dr*dscond_cmb*tide_disp20
+                  end if
+                  if ( l == 2 .and. m == 2 ) then
+                     sg(lm,nRstart-1)=sg(lm,nRstart-1)+two*dr*dscond_cmb*tide_disp22
+                  end if
+               end if
             end do
 #ifdef WITH_OMP_GPU
             !$omp end target teams distribute parallel do
@@ -871,7 +869,7 @@ contains
 
    end subroutine fill_ghosts_S
 !------------------------------------------------------------------------------
-   subroutine updateS_FD(time, s, ds, dsdt, phi, tscheme)
+   subroutine updateS_FD(s, ds, dsdt, phi, tscheme)
       !
       ! This subroutine is called after the linear solves have been completed.
       ! This is then assembling the linear terms that will be used in the r.h.s.
@@ -880,7 +878,6 @@ contains
 
       !-- Input of variables:
       class(type_tscheme), intent(in) :: tscheme
-      real(cp),            intent(in) :: time
       complex(cp),         intent(in) :: phi(lm_max,nRstart:nRstop) ! Phase field
 
       !-- Input/output of scalar fields:
@@ -1401,7 +1398,7 @@ contains
 
    end subroutine get_entropy_rhs_imp_ghost
 !-----------------------------------------------------------------------------
-   subroutine assemble_entropy_Rloc(time, s, ds, dsdt, phi, tscheme)
+   subroutine assemble_entropy_Rloc(s, ds, dsdt, phi, tscheme)
       !
       ! This subroutine is used when an IMEX Runge-Kutta time scheme with an assembly
       ! stage is used. This is used when R is distributed.
@@ -1410,7 +1407,6 @@ contains
       !-- Input variable
       complex(cp),         intent(in) :: phi(lm_max,nRstart:nRstop)
       class(type_tscheme), intent(in) :: tscheme
-      real(cp),            intent(in) :: time
 
       !-- Output variables
       complex(cp),       intent(inout) :: s(lm_max,nRstart:nRstop)
@@ -1479,12 +1475,15 @@ contains
          do lm=start_lm,stop_lm
             l = st_map%lm2l(lm)
             m = st_map%lm2m(lm)
-
-            if ( amp_tide /= 0.0_cp .and. l==2 ) then
-               call get_vr_temp_bc(time, m, tops(l,m))
-            end if
-
             s(lm,nRstart)=tops(l,m)
+            if ( l_vr_cmb ) then
+               if ( l == 2 .and. m == 0 ) then
+                  s(lm,nRstart)=s(lm,nRstart)-dscond_cmb*tide_disp20
+               end if
+               if ( l == 2 .and. m == 2 ) then
+                  s(lm,nRstart)=s(lm,nRstart)-dscond_cmb*tide_disp22
+               end if
+            end if
          end do
 #ifdef WITH_OMP_GPU
          !$omp end target teams distribute parallel do
@@ -1535,7 +1534,7 @@ contains
 
    end subroutine assemble_entropy_Rloc
 !-----------------------------------------------------------------------------
-   subroutine assemble_entropy(time, s, ds, dsdt, phi, tscheme)
+   subroutine assemble_entropy(s, ds, dsdt, phi, tscheme)
       !
       ! This subroutine is used to assemble the entropy/temperature at assembly
       ! stages of IMEX-RK time schemes. This is used when LM is distributed.
@@ -1544,7 +1543,6 @@ contains
       !-- Input variable
       class(type_tscheme), intent(in) :: tscheme
       complex(cp),         intent(in) :: phi(llm:ulm,n_r_max)
-      real(cp),            intent(in) :: time
 
       !-- Output variables
       complex(cp),       intent(inout) :: s(llm:ulm,n_r_max)
@@ -1553,6 +1551,7 @@ contains
 
       !-- Local variables
       integer :: lm, l1, m1, n_r
+      complex(cp) :: sbc_cmb ! Top boundary value
       integer, pointer :: lm2l(:), lm2m(:)
 
       lm2l(1:lm_max) => lo_map%lm2l
@@ -1621,10 +1620,6 @@ contains
                   call rscheme_oc%robin_bc(0.0_cp, one, tops(l1,m1), one, 0.0_cp, &
                        &                   bots(l1,m1), s(lm,:))
                else
-                  if (amp_tide /= 0.0_cp .and. l1==2) then
-                     call get_vr_temp_bc(time, m1, tops(l1,m1))
-                  end if
-
                   call rscheme_oc%robin_bc(0.0_cp, one, tops(l1,m1), 0.0_cp, one, &
                        &                   bots(l1,m1), s(lm,:))
                end if
@@ -1737,6 +1732,48 @@ contains
       end if
 
 #ifndef WITH_OMP_GPU
+      !$omp single
+#endif
+      !-- Get the boundary points using Canuto (1986) approach
+      if ( l_vr_cmb ) then
+         do m1=0,2,2
+            lm=lo_map%lm2(2,2)
+            if ( m1 == 2 ) lm=lo_map%lm2(2,0)
+            if ( lm == -1 ) cycle ! Block for l_axi
+            sbc_cmb=tops(2,m1)
+            if ( m1 == 0 ) then
+               sbc_cmb=sbc_cmb-dscond_cmb*tide_disp20
+            else
+               sbc_cmb=sbc_cmb-dscond_cmb*tide_disp22
+            end if
+
+            if ( l_full_sphere) then
+               if ( ktops == 1 ) then ! Fixed entropy at the outer boundary
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               end if
+            else ! Spherical shell
+               if ( ktops==1 .and. kbots==1 ) then ! Dirichlet on both sides
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( ktops==1 .and. kbots /= 1 ) then ! Dirichlet: top and Neumann: bot
+                  call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, one, 0.0_cp, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( kbots==1 .and. ktops /= 1 ) then ! Dirichlet: bot and Neumann: top
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
+                       &                   bots(l1,m1), s(lm,:))
+               else if ( kbots /=1 .and. kbots /= 1 ) then ! Neumann on both sides
+                  call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, one, 0.0_cp, &
+                       &                   bots(l1,m1), s(lm,:))
+               end if
+            end if
+         end do
+      end if
+#ifndef WITH_OMP_GPU
+      !$omp end single
       !$omp end parallel
 #endif
 
@@ -2144,35 +2181,4 @@ contains
 
    end subroutine get_sMat_Rdist
 !-----------------------------------------------------------------------------
-   subroutine get_vr_temp_bc(time, m, sBC)
-
-      !-- Input variables
-      real(cp), intent(in) :: time
-      integer, intent(in)  :: m
-
-      !-- Output variable
-      complex(cp), intent(out) :: sBC
-
-      !-- Local variable
-      real(cp) :: fac
-
-      fac = 6.0_cp / r_cmb**2  ! l(l+1)/r_o^2 for l=2
-
-      if (m==0) then
-         sBC = radratio/omega_tide * fac * tide_fac20 *        &
-         &     cmplx(sin(omega_tide*time),0.0_cp, cp) ! Complex part in m=0 does not matter
-      end if
-
-      if (m==1) then ! Obliquity tide, yet to implement
-         sBC = zero
-      end if
-
-      if (m==2) then
-         sBC = radratio/omega_tide * fac *                                &
-         &     cmplx((tide_fac22p + tide_fac22n) * sin(omega_tide*time),  &
-         &          (-tide_fac22p + tide_fac22n) * cos(omega_tide*time), cp)
-      end if
-
-   end subroutine get_vr_temp_bc
-
 end module updateS_mod

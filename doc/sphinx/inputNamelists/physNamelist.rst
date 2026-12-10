@@ -185,6 +185,49 @@ Phase field
 * **penaltyFac** (default :f:var:`penaltyFac=1.0 <penaltyfac>`) is a real. This is coefficient :math:`\tau_p` used for the penalisation of the velocity field in the solid phase. The smaller the coefficient, the stronger the penalisation. Since this is a nonlinear term, it is handled explicitly and the time step size should be decreased with the square of :f:var:`penaltyfac`.
 
 
+Stably-stratified layer
+------------------------
+
+A stably-stratified layer can be defined by imposing a reference background entropy (or temperature) gradient using the variable ``nVarEntropyGrad`` and then specifying several properties of the stable layer (amplitude, location, stiffness, thickness).
+
+* **nVarEntropyGrad** (default :f:var:`nVarEntropyGrad=0 <nvarentropygrad>`) is a integer. This is used to define a stably-stratified layer enforced by a background entropy/temperature gradient. Default value of zero means that there is no stably-stratified layer.
+
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=0``  | Not defined                                                 |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=1``  | Constant up to ``rStrat``, constant beyond, tanh profile    |
+  |                        | smoothing the interface                                     |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=2``  | Constant up to ``rStrat``, linear beyond                    |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=3``  | Sandwiched stably-stratified layer from ``rStrat`` to       |
+  |                        | ``rStrat+thickStrat``. Transitions defined by tanh          |
+  |                        | profiles.                                                   |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=4``  | Constant volumetric heat sources up to ``rStrat``,          |
+  |                        | constant beyond. The transition is handled with a tanh      |
+  |                        | function.                                                   |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=5``  | Uniform volumetric heat source without stratification       |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=6``  | Uniform volumetric heat source up to ``rStrat``, linear     |
+  |                        | stratification beyond.                                      |
+  +------------------------+-------------------------------------------------------------+
+  | ``nVarEntropyGrad=7``  | :math:`N` stratified layers, defined by arrays.             |
+  +------------------------+-------------------------------------------------------------+
+
+.. _varampstrat:
+* **ampStrat** (default :f:var:`ampStrat=10 <ampstrat>`) is a real or a list of reals. This is used to specify the maximum amplitude of the stratification.
+
+* **rStrat** (default :f:var:`rStrat=1.3 <rstrat>`) is a real or a list of reals. This is the bottom radius of the stably stratified layer.
+
+* **thickStrat** (default :f:var:`thickStrat:0.1 <thickstrat>`) is a real or a list of reals. This is a measure of the thickness of the stably-stratified layer.
+
+* **slopeStrat** (default :f:var:`slopeStrat=20 <slopestrat>`) is a real or a list of reals.This is a measure of the stiffness of the stably-stratified layer.
+
+
+
+
 Transport properties
 --------------------
 

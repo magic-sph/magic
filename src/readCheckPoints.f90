@@ -7,6 +7,7 @@ module readCheckPoints
    use iso_fortran_env, only: output_unit
    use precision_mod
    use parallel_mod
+   use mpi_transp_mod, only: type_mpitransp
    use communications, only: scatter_from_rank0_to_lo, lo2r_one
    use fields, only: dw_LMloc, ddw_LMloc, ds_LMloc, dp_LMloc, dz_LMloc,   &
        &             dxi_LMloc, db_LMloc, ddb_LMloc, dj_LMloc, ddj_LMloc, &

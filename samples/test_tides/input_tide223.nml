@@ -1,0 +1,41 @@
+&grid
+ n_r_max     =49,
+ n_cheb_max  =47,
+ n_phi_tot   =128,
+ minc        =1,
+/
+&control
+ mode        =7,
+ tag         ="tide223",
+ n_time_steps=2000,
+ dtmax       =1.0D-5,
+ time_scheme ='SBDF3',
+ l_newmap    =.true.,
+ l_adv_curl  =.true.,
+/
+&phys_param
+ ek          =1.0D-3,
+ pr          =1.0D0,
+ radratio    =0.8,
+ ktops       =1,
+ kbots       =1,
+ ktopv       =2,
+ kbotv       =2,
+/
+&start_field
+ l_start_file=.false.,
+/
+&output_control
+ n_log_step  =50,
+ n_graphs    =0,
+ n_rsts      =0,
+ n_stores    =0,
+ runid       ="Tides: synchronous (2,2,3) tide in a shell",
+/
+&mantle
+ h_tide      =2.5D-2,
+ ecc_tide    =1.0D-2,
+ omega_orb   =1.0D3,
+ tide_comp   =223,
+ l2_h2_ratio =0.25D0,
+/
