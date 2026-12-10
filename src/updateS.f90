@@ -1658,6 +1658,7 @@ contains
 
 #ifndef WITH_OMP_GPU
       !$omp single
+#endif
       !-- Get the boundary points using Canuto (1986) approach
       if ( l_vr_cmb ) then
          do m1=0,2,2
@@ -1696,6 +1697,7 @@ contains
             end if
          end do
       end if
+#ifndef WITH_OMP_GPU
       !$omp end single
       !$omp end parallel
 #endif

@@ -456,7 +456,7 @@ contains
             !$omp target update to(phi_Rloc)
          end if
 #endif
-         call prepareS_FD(tscheme, dsdt, phi_Rloc, time)
+         call prepareS_FD(tscheme, dsdt, phi_Rloc)
 #ifdef WITH_OMP_GPU
          !$omp target update from(dsdt)
          !$omp target update from(s_ghost)
