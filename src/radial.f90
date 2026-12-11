@@ -1237,22 +1237,23 @@ contains
             l_non_adia = .true.
 
          case(7) ! N stratified layers, given by arrays
-            dentropy0(:) = -one
+            dentropy0(:) = 0.0_cp
 
-            ! Check if bottom SSL exists
+            !-- Check if bottom SSL exists
             if ( ampStrat(1) > 0.0_cp ) then
-               dentropy0(:) = dentropy0(:) + (ampStrat(1)+one) *      &
-               &             (one - half * (one-tanh(slopeStrat(1) *  &
-               &                           (rStrat(1) - r(:)))) )
+               dentropy0(:) = dentropy0(:)+half*(ampStrat(1)+one) * &
+               &             (one-tanh(slopeStrat(1)*(r(:)-rStrat(1))))
             end if
-
-            ! Subsequent ones
+            !-- Subsequent ones
             do k=2,size(ampStrat)
-               dentropy0(:) = dentropy0(:) + ( 0.25_cp * (ampStrat(k)+one)* &
-               &              (one+tanh(slopeStrat(k) * (r(:)-rStrat(k))))* &
-               &              (one - tanh(slopeStrat(k) * (r(:) -           &
-               &               rStrat(k) - thickStrat(k))) ) )
+               if ( ampStrat(k) > 0.0_cp ) then
+                  dentropy0(:) = dentropy0(:)+0.25_cp*(ampStrat(k)+one)*     &
+                  &              (one+tanh(slopeStrat(k)*(r(:)-rStrat(k))))* &
+                  &              (one-tanh(slopeStrat(k)*(r(:)-rStrat(k)-thickStrat(k))))
+               end if
             end do
+            !-- Downward shift to anchor the convective gradient to -1:
+            dentropy0(:)=dentropy0(:)-one
             l_non_adia = .true.
 
          case default ! Default: isentropic
