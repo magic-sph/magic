@@ -776,7 +776,7 @@ contains
          end if
       end if
 
-      !$omp parallel default(shared) private(lm_start, lm_stop, l, lm)
+      !$omp parallel default(shared) private(lm_start, lm_stop, l, lm, dr, fac)
       lm_start=1; lm_stop=lm_max
       call get_openmp_blocks(lm_start,lm_stop)
       !$omp barrier
@@ -834,17 +834,15 @@ contains
          end do
 
          !-- Prescribed motion of the boundary
-         if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
-            if ( l_full_sphere ) then
-               fac=dr*dr
-            else
+         if ( l_vr_icb ) then
+            if ( l2m2 >= lm_start .and. l2m2 <= lm_stop ) then
                if ( kbotv == 1 ) then ! Stress-free
                   fac=dr*dr/(one-half*(two*or1(n_r_max)+beta(n_r_max))*dr)
                else
                   fac=two*dr
                end if
+               wg(l2m2,nRstop+1)=wg(l2m2,nRstop+1)+fac*wbc2_22_icb
             end if
-            wg(l2m2,nRstop+1)=wg(l2m2,nRstop+1)+fac*wbc2_22_icb
          end if
       end if
       !$omp end parallel
@@ -2669,9 +2667,6 @@ contains
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)+wMat%up2(l,n_r_max-1)
             else ! ddw=0
                wMat%diag(l,n_r_max-1)=wMat%diag(l,n_r_max-1)-wMat%up2(l,n_r_max-1)
-               if ( l_vr_icb .and. l==2 ) then
-                  fd_fac_bot=-dr*dr*wMat%up2(l,n_r_max-1)
-               end if
             end if
          else
             if ( kbotv == 1 ) then ! free-slip

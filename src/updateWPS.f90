@@ -656,9 +656,9 @@ contains
          fac_top=-two*or1(1)-beta(1)
          fac_bot=-two*or1(n_r_max)-beta(n_r_max)
          do m1=0,2,2
-            lm=lo_map%lm2(2,2)
-            if ( m1 == 2 ) lm=lo_map%lm2(2,0)
-            if ( lm == -1 ) cycle ! Block for l_axi
+            lm=lo_map%lm2(2,0)
+            if ( m1 == 2 ) lm=lo_map%lm2(2,2)
+            if ( lm < llm .or. lm > ulm ) cycle ! Not on this rank, or l_axi
             sbc_cmb=tops(2,m1)
             if ( m1 == 0 ) then
                w(lm,1)=w(lm,1)+wbc20
@@ -675,10 +675,10 @@ contains
             if ( l_full_sphere ) then
                if ( ktops == 1 ) then ! Fixed entropy at the outer boundary
                   call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
-                       &                   bots(l1,m1), s(lm,:))
+                       &                   bots(2,m1), s(lm,:))
                else
                   call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
-                       &                   bots(l1,m1), s(lm,:))
+                       &                   bots(2,m1), s(lm,:))
                end if
 
                if ( ktopv == 1 ) then ! Stress-free
@@ -689,16 +689,16 @@ contains
             else ! Spherical shell
                if ( ktops==1 .and. kbots==1 ) then ! Dirichlet on both sides
                   call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, 0.0_cp, one, &
-                       &                   bots(l1,m1), s(lm,:))
+                       &                   bots(2,m1), s(lm,:))
                else if ( ktops==1 .and. kbots /= 1 ) then ! Dirichlet: top and Neumann: bot   
                   call rscheme_oc%robin_bc(0.0_cp, one, sbc_cmb, one, 0.0_cp, &
-                       &                   bots(l1,m1), s(lm,:))
+                       &                   bots(2,m1), s(lm,:))
                else if ( kbots==1 .and. ktops /= 1 ) then ! Dirichlet: bot and Neumann: top
                   call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, 0.0_cp, one, &
-                       &                   bots(l1,m1), s(lm,:))
+                       &                   bots(2,m1), s(lm,:))
                else if ( kbots /=1 .and. kbots /= 1 ) then ! Neumann on both sides
                   call rscheme_oc%robin_bc(one, 0.0_cp, sbc_cmb, one, 0.0_cp, &
-                       &                   bots(l1,m1), s(lm,:))
+                       &                   bots(2,m1), s(lm,:))
                end if
 
                if ( ktopv /= 1 .and. kbotv /= 1 ) then ! Rigid at both boundaries

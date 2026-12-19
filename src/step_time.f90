@@ -787,7 +787,7 @@ contains
          if ( tscheme%l_assembly ) then
             if ( abs(h_tide) > 0.0_cp ) call get_tide(time)
             if ( l_vr_cmb .or. l_vr_icb ) then
-               call update_wbc(timeStage, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, &
+               call update_wbc(time, omegaOsz_ic1, tShift_ic1, omegaOsz_ma1, &
                     &          tShift_ma1)
             end if
             if ( l_parallel_solve ) then
