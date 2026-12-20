@@ -211,8 +211,12 @@ if(USE_LAPACKLIB MATCHES MKL OR USE_FFTLIB MATCHES MKL)
       include_directories(${MKLROOT}/include ${MKLROOT}/include/fftw)
    else()
       message(STATUS "MKL was not found")
-      set(USE_LAPACKLIB "LIBFLAME")
-      set(USE_FFTLIB "FFTW")
+      if(USE_LAPACKLIB MATCHES MKL)
+         set(USE_LAPACKLIB "LAPACK")
+      endif()
+      if(USE_FFTLIB MATCHES MKL)
+         set(USE_FFTLIB "FFTW")
+      endif()
    endif()
 endif()
 
@@ -236,13 +240,24 @@ if(NOT USE_LAPACKLIB MATCHES JW)
        set(BLA_VENDOR Intel10_64lp)
    elseif(USE_LAPACKLIB MATCHES LIBFLAME)
        set(BLA_VENDOR FLAME)
-       add_definitions(-DWITH_LIBFLAME)
    else()
        set(USE_LAPACKLIB "LAPACK")
    endif()
+   set(LAPACK_REQUESTED_VENDOR "${USE_LAPACKLIB}")
    find_package(LAPACK)
+   # If a specific vendor was requested but not found, fall back to any
+   # generic BLAS/LAPACK available on the system
+   if (NOT LAPACK_FOUND AND NOT LAPACK_REQUESTED_VENDOR STREQUAL "LAPACK")
+      message(STATUS "${USE_LAPACKLIB} was not found, trying generic LAPACK")
+      unset(BLA_VENDOR)
+      set(USE_LAPACKLIB "LAPACK")
+      find_package(LAPACK)
+   endif()
    if (LAPACK_FOUND)
       message(STATUS "LAPACK was found")
+      if(USE_LAPACKLIB MATCHES LIBFLAME)
+         add_definitions(-DWITH_LIBFLAME)
+      endif()
    else()
       message(STATUS "LAPACK was not found")
       set(USE_LAPACKLIB "JW")
@@ -256,8 +271,8 @@ find_library(FFTW3 NAME fftw3
           /usr/local/fftw/3.3.4_openmp/lib
           $ENV{FFTW_ROOT}/lib
           $ENV{FFTW3_ROOT}/lib
-          $ENV{FFTW_HOME}/lib                 #Hydra
-          $ENV{FFTWDIR})                      #GWDG
+          $ENV{FFTW_HOME}/lib
+          $ENV{FFTWDIR})
 
 
 if(USE_OMP)
@@ -267,19 +282,35 @@ if(USE_OMP)
              /usr/local/fftw/3.3.4_openmp/lib
              $ENV{FFTW_ROOT}/lib
              $ENV{FFTW3_ROOT}/lib
-             $ENV{FFTW_HOME}/lib              #Hydra
-             $ENV{FFTWDIR})                   #GWDG
+             $ENV{FFTW_HOME}/lib
+             $ENV{FFTWDIR})
    message(STATUS "FFTW3_OMP: '${FFTW3_OMP}'")
 endif()
 
 
 if( USE_FFTLIB MATCHES FFTW )
-   include_directories(/usr/include)
-   if ( FFTW3-NOTFOUND )
+   # Look for the Fortran interface header, preferring the include
+   # directory that belongs to the FFTW library found above
+   if (FFTW3)
+      get_filename_component(FFTW3_LIBDIR "${FFTW3}" DIRECTORY)
+   endif()
+   find_path(FFTW3_INCLUDE_DIR NAMES fftw3.f03
+       HINTS ${FFTW3_LIBDIR}/../include
+       PATHS $ENV{HOME}/local/include
+             $ENV{HOME}/.local/include
+             /usr/local/fftw/3.3.4_openmp/include
+             $ENV{FFTW_ROOT}/include
+             $ENV{FFTW3_ROOT}/include
+             $ENV{FFTW_HOME}/include              #Hydra
+             $ENV{FFTWDIR}/../include             #GWDG
+             /usr/include)
+   if ( NOT FFTW3 OR NOT FFTW3_INCLUDE_DIR )
       message(STATUS "FFTW3 was not found")
       set(USE_FFTLIB "JW")
    else()
       message(STATUS "FFTW3: '${FFTW3}'")
+      message(STATUS "FFTW3 include: '${FFTW3_INCLUDE_DIR}'")
+      include_directories(${FFTW3_INCLUDE_DIR})
       set(USE_FFTLIB "FFTW")
    endif()
 endif()
